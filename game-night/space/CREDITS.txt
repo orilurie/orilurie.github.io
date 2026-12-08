@@ -1,0 +1,44 @@
+תחנת החלל (Space Station) – asset credits
+==========================================
+Every asset in this folder is public domain: CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/,
+LICENSE-CC0.txt). Credit is not required, but given with thanks. Everything was resized, recoloured, recombined,
+re-encoded or repacked for the web (atlases: atlas/*.webp + Pixi JSON); the originals are listed here.
+
+GRAPHICS
+- Kenney (www.kenney.nl) – CC0 (LICENSE-kenney.txt)
+  - "Space Shooter Redux" – UFOs, power-ups, medals, meteors, lasers, thruster flames (rendered from the pack's
+    vector sheet at 4x for sharp icons).  https://opengameart.org/content/space-shooter-redux
+  - "Space Shooter Extension" – station modules, turret, cargo ship, rockets, satellites, solar arrays, pylons,
+    the asteroid outline.  https://opengameart.org/content/space-shooter-extension-250
+  - "Sci-fi RTS" – digger robot, refinery.  https://opengameart.org/content/sci-fi-rts-120-sprites
+  - "Planets" – background planets, reactor star, reality-engine core, surface noise of the asteroid.
+    https://opengameart.org/content/planets-8
+  - "Particle Pack" – all FX textures (converted to white-on-alpha for tinting), crack lines on the asteroid,
+    swirls/rings of the black hole, accelerator, reality engine and the gate portal.
+    https://opengameart.org/content/particle-pack-80-sprites
+  The big asteroid, the machine composites (accelerator, reactor, black hole, reality engine), the gate ring
+  segment (station modules bent onto a ring), comet, icons and achievement badges were assembled by our build
+  script from the pieces above (derivative works, also CC0).
+- Screaming Brain Studios – "Seamless Space Backgrounds" – CC0 (LICENSE-screaming-brain-studios.txt)
+  bg/nebula1-3.jpg (greyscale, stars removed, for tinting), bg/stars1-3.webp.
+  https://opengameart.org/content/seamless-space-backgrounds
+- JellyCat – "Gem Icons" – CC0 – the crystals.  https://opengameart.org/content/gem-icons-0
+
+SOUND EFFECTS (audio/*.mp3 except music*/fanfare) – trimmed, mixed, peak-normalised, mono 64 kbps
+- Kenney – "Sci-fi Sounds" (CC0): crit, supernova, supernova_charge, gate_build, gate_open, comet_appear, laser,
+  zap, whoosh.  https://opengameart.org/content/sci-fi-sounds
+- Kenney – "Interface Sounds" (CC0): tap1-3, crystal, click, open, close, error, buy, buy_big, upgrade (part).
+  https://opengameart.org/content/interface-sounds
+- Kenney – "Music Jingles" (CC0): achievement (Steel 00), comet_catch (Steel 09), milestone (Hit 07),
+  daily (Pizzicato 07), unlock (Sax 16).  https://opengameart.org/content/85-short-music-jingles
+- Kenney – "Space Shooter Redux" sounds (CC0): upgrade (shieldUp), buff (twoTone), buff_end (shieldDown).
+
+MUSIC (CC0, OpenGameArt.org) – trimmed, made seamless with a crossfade, level-matched, mono 64 kbps
+- audio/music1.mp3 – "Another space background track" (Observing The Star) by yd
+  https://opengameart.org/content/another-space-background-track
+- audio/music2.mp3 – "Floating in Space" by Umplix  https://opengameart.org/content/floating-in-space
+- audio/music3.mp3 – "The Magnificent Cosmos" by Adiutorium  https://opengameart.org/content/the-magnificent-cosmos
+- audio/fanfare.mp3 – "space fanfare" by Bobjt (dual-licensed; used under CC0), stereo 96 kbps
+  https://opengameart.org/content/space-fanfare
+
+Licence texts: LICENSE-CC0.txt, LICENSE-kenney.txt, LICENSE-screaming-brain-studios.txt

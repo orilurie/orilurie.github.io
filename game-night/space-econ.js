@@ -6,6 +6,10 @@
 //   g.onEvent((type, data) => …);                                // returns unsubscribe()
 //   requestAnimationFrame loop → g.tick(dt_seconds)
 //
+// Events (onEvent cb(type, data)): buy {id,index,n,count} · milestone {id,index,count,mult} · unlock {kind:'machine'|'upgrade'|'gate',…}
+//   achievement {id,name,icon,desc} · comet {phase:'spawn',ttl}|{phase:'miss'} · buff {type,name,icon,dur,mult?,amount?}|{type:'end'}
+//   supernova {gain,galaxy,info, ngplus?} · gate {stage,name} · ending {time,play,challenge,stats} · upgrade {id,name} · shop · daily
+//
 // Big numbers: tiny own Decimal `D` (mantissa m in [1,10), integer exponent e). Values go far past 1e308.
 // All money-ish values in state are D; they serialize as "1.234e567" strings.
 // Every random choice (comet timing, buff type) uses a seeded RNG stored in the state, so a game is replayable.
@@ -84,7 +88,7 @@ export const d = (x) => D.from(x);
 // Number / time formatting (Hebrew)
 export const SUFFIXES = ['', 'אלף', 'מיליון', 'מיליארד', 'טריליון', 'קוודריליון', 'קווינטיליון', 'סקסטיליון',
   'ספטיליון', 'אוקטיליון', 'נוניליון', 'דציליון'];
-function trunc(v, digits) { const p = Math.pow(10, digits); return (Math.floor(v * p + 1e-9) / p).toFixed(digits).replace(/\.?0+$/, ''); }
+function trunc(v, digits) { const p = Math.pow(10, digits); const t = (Math.floor(v * p + 1e-9) / p).toFixed(digits); return digits ? t.replace(/\.?0+$/, '') : t; }
 // fmt(1234) → "1.23 אלף", fmt(5e40) → "5e40"; small values keep one decimal below 10 ("2.5").
 export function fmt(x, opts = {}) {
   const v = D.from(x);
@@ -124,7 +128,7 @@ export const MACHINES = [
   { id: 'accel', name: 'מאיץ חלקיקים', cost: 3.5e7, prod: 14000, growth: 1.15, icon: '⚛️', desc: 'מנפץ אטומים ובונה מהם גבישים' },
   { id: 'reactor', name: 'כור כוכבי', cost: 4.5e8, prod: 8.5e4, growth: 1.15, icon: '☀️', desc: 'שמש קטנה שמתיכה גבישים מאור' },
   { id: 'blackhole', name: 'מכונת חור שחור', cost: 6e9, prod: 5.0e5, growth: 1.15, icon: '🕳️', desc: 'בולעת חומר ופולטת גבישים' },
-  { id: 'reality', name: 'מנוע מציאות', cost: 9e10, prod: 3.0e6, growth: 1.15, icon: '🌀', desc: 'משכתב את חוקי הפיזיקה לטובתך' },
+  { id: 'reality', name: 'מנוע מציאות', cost: 4e10, prod: 1.5e6, growth: 1.15, icon: '🌀', desc: 'משכתב את חוקי הפיזיקה לטובתך' },
 ];
 export const MACHINE_IDX = Object.fromEntries(MACHINES.map((m, i) => [m.id, i]));
 
@@ -187,19 +191,28 @@ export const BUFFS = {
 
 // ---- stardust shop (permanent through supernova; NG+ resets it)
 export const SHOP = [
-  { id: 'startDrones', name: 'צי פתיחה', icon: '🛸', max: 5, base: 2, grow: 2.5, desc: 'כל גלקסיה מתחילה עם 10 רחפני כרייה נוספים' },
-  { id: 'autoTap', name: 'כורה אוטומטי', icon: '🤖', max: 10, base: 3, grow: 2, desc: 'הקשה אוטומטית אחת נוספת בשנייה' },
-  { id: 'offlineCap', name: 'מצברי לילה', icon: '🔋', max: 4, base: 5, grow: 2.5, desc: '+4 שעות לתקרת הייצור כשלא משחקים' },
-  { id: 'offlineRate', name: 'יעילות לילית', icon: '🌙', max: 5, base: 4, grow: 2.2, desc: '+10% לקצב הייצור כשלא משחקים' },
-  { id: 'cometFreq', name: 'מגנט שביטים', icon: '🧲', max: 5, base: 4, grow: 2.2, desc: 'שביטים מופיעים ב־10% יותר' },
+  { id: 'startDrones', name: 'צי פתיחה', icon: '🛸', max: 5, base: 3, grow: 6, desc: 'כל גלקסיה מתחילה עם 10 רחפני כרייה נוספים' },
+  { id: 'autoTap', name: 'כורה אוטומטי', icon: '🤖', max: 10, base: 5, grow: 5, desc: 'הקשה אוטומטית אחת נוספת בשנייה' },
+  { id: 'offlineCap', name: 'מצברי לילה', icon: '🔋', max: 4, base: 25, grow: 12, desc: '+4 שעות לתקרת הייצור כשלא משחקים' },
+  { id: 'offlineRate', name: 'יעילות לילית', icon: '🌙', max: 5, base: 20, grow: 10, desc: '+10% לקצב הייצור כשלא משחקים' },
+  { id: 'cometFreq', name: 'מגנט שביטים', icon: '🧲', max: 5, base: 10, grow: 8, desc: 'שביטים מופיעים ב־10% יותר' },
 ];
 export const SHOP_BY_ID = Object.fromEntries(SHOP.map(s => [s.id, s]));
 export const shopCost = (s, lvl) => Math.ceil(s.base * Math.pow(s.grow, lvl));
 
 // ---- stardust / supernova
-export const SD_BASE = 1e8;        // stardust = floor((crystals earned this galaxy / SD_BASE) ^ SD_EXP)
-export const SD_EXP = 0.85;
+// stardust gained = floor((crystals earned this galaxy / SD_BASE) ^ SD_EXP); total earned stardust gives +10% each.
+// Prices scale with that bonus ^ COST_BETA, so every galaxy is a fresh climb at a bigger scale (the gate costs are
+// absolute, so a bigger bonus = later gate stages become reachable). With SD_EXP = COST_BETA = 1 the loop is neutral:
+// it neither stalls nor runs away; tuned with scratchpad/space-work/sim.mjs (see the contract notes).
+export const SD_BASE = 1e10;
+export let SD_EXP = 1;
+export const setSdExp = (x) => { SD_EXP = x; };     // tuning hook for the sim
 export const SD_POWER = 0.1;       // each stardust ever earned: +10% production
+export let COST_BETA = 1;           // prices × (stardust bonus)^COST_BETA (see costScale)
+export const setCostBeta = (x) => { COST_BETA = x; };   // tuning hook for the sim
+export let GATE_LOCK = true;       // galaxies 1–6: the galaxy's gate stage(s) must be built before supernova
+export const setGateLock = (x) => { GATE_LOCK = x; };
 export const OFFLINE_RATE = 0.5, OFFLINE_CAP = 8 * 3600;
 
 // ---- galaxies
@@ -233,15 +246,15 @@ export function galaxyInfo(n) {
 // ---- the Intergalactic Gate (persists through supernova)
 export const GATE = [
   { name: 'יסודות השער', galaxy: 1, cost: 2e7 },
-  { name: 'טבעת התמך', galaxy: 1, cost: 2.5e9 },
-  { name: 'סלילי הכבידה', galaxy: 2, cost: 2e12 },
-  { name: 'מגני פלזמה', galaxy: 3, cost: 2e15 },
-  { name: 'ליבת אנרגיה', galaxy: 4, cost: 3e18 },
-  { name: 'מערך עדשות', galaxy: 5, cost: 5e21 },
-  { name: 'מייצב חור תולעת', galaxy: 6, cost: 1e25 },
-  { name: 'טבעת הקוונטים', galaxy: 7, cost: 1e28 },
-  { name: 'מפתח הממדים', galaxy: 7, cost: 3e30 },
-  { name: 'הצתת השער', galaxy: 7, cost: 1e33 },
+  { name: 'טבעת התמך', galaxy: 1, cost: 1e12 },
+  { name: 'סלילי הכבידה', galaxy: 2, cost: 1e16 },
+  { name: 'מגני פלזמה', galaxy: 3, cost: 1e20 },
+  { name: 'ליבת אנרגיה', galaxy: 4, cost: 1e22 },
+  { name: 'מערך עדשות', galaxy: 5, cost: 5e23 },
+  { name: 'מייצב חור תולעת', galaxy: 6, cost: 1.5e26 },
+  { name: 'טבעת הקוונטים', galaxy: 7, cost: 1e54 },
+  { name: 'מפתח הממדים', galaxy: 7, cost: 1e84 },
+  { name: 'הצתת השער', galaxy: 7, cost: 2e109 },
 ];
 
 // ---- NG+ challenges
@@ -367,6 +380,10 @@ export function createGame(save, opts = {}) {
   const gx = () => galaxyInfo(s.galaxy);
   const bonus = () => gx().bonus;
   const achCount = () => Object.keys(s.achievements).length;
+  // Deeper galaxies are pricier: machine & upgrade prices scale with the stardust bonus ^ COST_BETA, so stardust
+  // always helps (net ×bonus^(1-β)) but a galaxy never collapses into a 1-minute replay.
+  const scaleLog = () => COST_BETA * s.stardustEarned.mul(SD_POWER).add(1).log10();
+  const costScale = () => D.fromLog(scaleLog());
   function costMod() { let m = 1; if (bonus() === 'bargain') m *= 0.75; if (s.challenge === 'double') m *= 2; return m; }
   function machineMultNum(i, count, ups) {
     let m = milestoneMult(count, bonus() === 'resonance' ? 1.5 : 1);
@@ -399,7 +416,7 @@ export function createGame(save, opts = {}) {
   const buffMult = (type) => s.buffs.filter(b => b.type === type).reduce((a, b) => a * b.mult, 1);
   const prodBase = () => getCache().base;                        // per second, without comet buffs
   const prod = () => prodBase().mul(buffMult('frenzy'));       // per second, current
-  function tapParts(ups = s.upgrades, p = null) {
+  function tapParts(ups = s.upgrades) {
     let mult = 1, pct = 0;
     for (const u of UPGRADES) if (u.kind === 'tap' && ups[u.id]) { mult *= u.tapMult; pct += u.tapPct; }
     if (bonus() === 'goldenHand') { mult *= 5; pct += 0.03; }
@@ -408,15 +425,14 @@ export function createGame(save, opts = {}) {
   function tapValue(ups = s.upgrades, prodPS = null) {
     const { mult, pct } = tapParts(ups);
     const pp = prodPS ?? prod();
-    const ngm = Math.pow(2, s.ng);
-    return D.from(mult * ngm * (1 + ACH_POWER * achCount())).add(pp.mul(pct)).mul(buffMult('tapstorm'));
+    return globalMult(s.machines, ups).mul(mult).add(pp.mul(pct)).mul(buffMult('tapstorm'));
   }
 
   // ---- costs
   function cost(id, n = 1) {
     const i = typeof id === 'number' ? id : MACHINE_IDX[id];
     const m = MACHINES[i], k = s.machines[i], r = m.growth;
-    const c0 = D.fromLog(Math.log10(m.cost * costMod()) + k * Math.log10(r));
+    const c0 = D.fromLog(Math.log10(m.cost * costMod()) + k * Math.log10(r) + scaleLog());
     if (n === 1) return c0;
     return c0.mul(D.fromLog(n * Math.log10(r)).sub(1)).div(r - 1);
   }
@@ -445,7 +461,8 @@ export function createGame(save, opts = {}) {
   function checkUnlocks() {
     while (s.seen.m < MACHINES.length) {
       const i = s.seen.m;
-      if (s.machines[i] > 0 || s.galaxyLifetime.gte(MACHINES[i].cost * costMod() * 0.5) || s.machines[i - 1] > 0 && s.galaxyLifetime.gte(MACHINES[i].cost * costMod() * 0.25)) {
+      const c = costScale().mul(MACHINES[i].cost * costMod());
+      if (s.machines[i] > 0 || s.galaxyLifetime.gte(c.mul(0.5)) || s.machines[i - 1] > 0 && s.galaxyLifetime.gte(c.mul(0.25))) {
         s.seen.m++; emit('unlock', { kind: 'machine', id: MACHINES[i].id, index: i });
       } else break;
     }
@@ -457,7 +474,7 @@ export function createGame(save, opts = {}) {
   function upgradeVisible(u) {
     if (u.kind === 'machine') return s.machines[u.machine] >= u.at;
     if (u.kind === 'tap' && s.challenge === 'notap') return false;
-    return s.galaxyLifetime.gte(u.cost * 0.15);
+    return s.galaxyLifetime.gte(costScale().mul(u.cost * 0.15));
   }
   function checkAchievements() {
     let got = false;
@@ -567,7 +584,7 @@ export function createGame(save, opts = {}) {
     checkUnlocks(); checkAchievements();
     return n;
   }
-  function upgradeCost(id) { return D.from(UPGRADE_BY_ID[id].cost); }
+  function upgradeCost(id) { return costScale().mul(UPGRADE_BY_ID[id].cost); }
   function buyUpgrade(id) {
     const u = UPGRADE_BY_ID[id];
     if (!u || s.upgrades[id] || !upgradeVisible(u)) return false;
@@ -586,7 +603,7 @@ export function createGame(save, opts = {}) {
   }
   // In galaxies 1–6 the galaxy's own gate stage(s) must be built before you may go supernova (keeps the story in order).
   function novaBlock() {
-    if (s.galaxy < 7) for (let k = s.gate; k < GATE.length; k++) if (GATE[k].galaxy <= s.galaxy) return { gate: k + 1, name: GATE[k].name };
+    if (s.galaxy < 7 && GATE_LOCK) for (let k = s.gate; k < GATE.length; k++) if (GATE[k].galaxy <= s.galaxy) return { gate: k + 1, name: GATE[k].name };
     if (pendingStardust().lt(1)) return { need: D.from(SD_BASE) };
     return null;
   }
@@ -649,7 +666,6 @@ export function createGame(save, opts = {}) {
     if (s.stardust.lt(c)) return false;
     s.stardust = s.stardust.sub(c);
     s.shop[id] = lvl + 1;
-    if (id === 'startDrones' && s.galaxyLifetime.lt(1e4)) {}   // takes effect next galaxy
     emit('shop', { id, level: lvl + 1 });
     return true;
   }
@@ -725,7 +741,7 @@ export function createGame(save, opts = {}) {
   function tapIf(id) { return tapValue({ ...s.upgrades, [id]: 1 }, prodBase()).div(buffMult('tapstorm')); }
   function upgradeList() {
     return UPGRADES.filter(u => !s.upgrades[u.id] && upgradeVisible(u))
-      .map(u => ({ ...u, cost: D.from(u.cost), canBuy: s.crystals.gte(u.cost) }))
+      .map(u => { const c = upgradeCost(u.id); return { ...u, cost: c, canBuy: s.crystals.gte(c) }; })
       .sort((a, b) => a.cost.cmp(b.cost));
   }
   function gateInfo() {

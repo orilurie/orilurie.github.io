@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>תחנת החלל – ערב משחקים</title>
+<meta name="description" content="תחנת החלל – כורים גבישים מאסטרואיד, בונים צי מכונות ופותחים את השער הבין־גלקטי">
+<link rel="icon" type="image/png" href="icons/favicon-64.png?v=56">
+<link rel="manifest" href="manifest.webmanifest?v=56">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=56">
+<meta name="theme-color" content="#0a0820">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="space.css?v=56">
+</head>
+<body class="space" data-drawer="half">
+<div id="backdrop" aria-hidden="true"><div class="bd-neb"></div><div class="bd-stars s1"></div><div class="bd-stars s2"></div></div>
+
+<section id="play" aria-label="האסטרואיד">
+  <div id="stage"></div>
+  <button id="rock" class="rock" hidden aria-label="להקיש על האסטרואיד"><i class="rk-halo"></i><i class="rk-body"></i><i class="rk-crys"></i></button>
+  <div id="fx" aria-hidden="true"></div>
+  <button id="comet-fb" class="comet-fb" hidden aria-label="שביט זהב! להקיש"></button>
+
+  <header id="hud">
+    <div class="hud-top">
+      <a class="hud-home" id="home-link" href="./" aria-label="לכל המשחקים">→</a>
+      <button class="hud-galaxy" id="hud-galaxy" data-tab="nova"><i class="ico" data-ic="galaxy"></i><span id="gal-name">שביל החלב</span></button>
+      <button class="hud-dust" id="hud-dust" data-tab="nova" aria-label="אבק כוכבים"><i class="ico" data-ic="stardust"></i><b id="dust-val">0</b></button>
+    </div>
+    <div class="hud-main" id="hud-main">
+      <i class="ico big" data-ic="crystal" id="crystal-ico"></i>
+      <div class="hud-count">
+        <b id="crystal-val" aria-live="off">0</b>
+        <small><span id="rate-val">0</span> לשנייה<span id="tap-val-wrap"> · הקשה <span id="tap-val">1</span></span></small>
+      </div>
+    </div>
+    <div id="buffs" class="buffs" aria-live="polite"></div>
+  </header>
+</section>
+
+<nav id="panel" aria-label="תפריט">
+  <button id="grip" class="grip" aria-label="פתיחה/סגירה של התפריט"><i></i></button>
+  <div id="tabs" class="tabs" role="tablist"></div>
+  <div id="views" class="views"></div>
+</nav>
+
+<div id="toasts" class="toasts" aria-live="polite"></div>
+<div id="modal" class="modal" hidden><div class="modal-card" role="dialog" aria-modal="true"></div></div>
+<div id="ending" class="ending" hidden></div>
+<div id="loading" class="loading"><div class="ld-ring"></div><b>תחנת החלל</b><small>טוען את הגלקסיה…</small></div>
+<noscript><p style="padding:20px;color:#fff">צריך JavaScript כדי לשחק.</p></noscript>
+<script type="module" src="space-ui.js?v=56"></script>
+</body>
+</html>

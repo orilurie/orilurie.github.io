@@ -695,6 +695,10 @@ html[data-gfx="rich"] .game-card.gc-flip:hover .gc-art { transform: rotate(0deg)
 html[data-gfx="rich"] .game-card.gc-unicorn { background: linear-gradient(145deg, #ff9ad5, #a77bff 55%, #6fc8ff); }
 html[data-gfx="rich"] .game-card.gc-unicorn.noart .gc-icon { display: block; font-size: 52px; filter: drop-shadow(0 4px 6px rgba(0, 0, 0, .25)); }
 html[data-gfx="rich"] .game-card.gc-unicorn:hover .gc-art { transform: scale(1.12) rotate(6deg); }
+.game-card.gc-space { grid-column: 1 / -1; }
+html[data-gfx="rich"] .game-card.gc-space { background: radial-gradient(circle at 80% 20%, rgba(255, 122, 217, .55), transparent 45%), radial-gradient(circle at 15% 90%, rgba(111, 240, 255, .35), transparent 50%), linear-gradient(145deg, #2b1a6e, #0b0824); }
+html[data-gfx="rich"] .game-card.gc-space .gc-art { margin: 0 auto; background: url(space/atlas/icons.webp) no-repeat calc(702 / (1024 - 96) * 100%) calc(302 / (700 - 96) * 100%) / calc(1024 / 96 * 100%) calc(700 / 96 * 100%); }
+html[data-gfx="rich"] .game-card.gc-space:hover .gc-art { transform: scale(1.12) rotate(-8deg); }
 html[data-gfx="rich"] .game-card::after { content: ''; position: absolute; inset: 0; background: radial-gradient(circle at 30% 10%, rgba(255, 255, 255, .28), transparent 55%); pointer-events: none; }
 
 /* felt table */
