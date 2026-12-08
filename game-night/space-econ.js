@@ -1,7 +1,7 @@
 // "תחנת החלל" — economy / game logic [ECONOMY]
 // Pure, deterministic, no DOM. Works in the browser (ES module) and in node (import directly).
 //
-//   import { createGame, fmt } from './space-econ.js?v=57';
+//   import { createGame, fmt } from './space-econ.js?v=58';
 //   const g = createGame(localStorage.getItem('space-save'));   // string | object | null
 //   g.onEvent((type, data) => …);                                // returns unsubscribe()
 //   requestAnimationFrame loop → g.tick(dt_seconds)
@@ -778,6 +778,12 @@ export function createGame(save, opts = {}) {
     if (kind === 'upgrade') return calcProd(s.machines, { ...s.upgrades, [id]: 1 }).base;
     return prodBase();
   }
+  function machineIf(id, n = 1) {     // { machine, total } production per second after buying n more of machine id
+    const i = typeof id === 'number' ? id : MACHINE_IDX[id];
+    const mm = s.machines.slice(); mm[i] += n;
+    const r = calcProd(mm);
+    return { machine: r.per[i], total: r.base };
+  }
   function tapIf(id) { return tapValue({ ...s.upgrades, [id]: 1 }, prodBase(), false); }
   function upgradeList() {
     return UPGRADES.filter(u => !s.upgrades[u.id] && upgradeVisible(u))
@@ -811,7 +817,7 @@ export function createGame(save, opts = {}) {
     tick, tap, buy, buyUpgrade, canSupernova, novaBlock, supernova, pendingStardust, buyGate, gateAvailable, gateCost, catchComet, buyShop,
     offline, offlineRate, offlineCap, canDaily, claimDaily, continueEndless, newGamePlus, serialize,
     prod, prodBase, tapValue: () => tapValue(), cost, maxBuy, upgradeCost, machineInfo, upgradeList, gateInfo, shopList,
-    achievementList, stats, multipliers, galaxy: gx, prodIf, tapIf, invalidate: dirty,
+    achievementList, stats, multipliers, galaxy: gx, prodIf, machineIf, tapIf, invalidate: dirty,
     cometActive: () => s.comet.active > 0, buffs: () => s.buffs.map(b => ({ ...b, ...BUFFS[b.type] })),
     // debug helpers (?debug=1)
     debug: {

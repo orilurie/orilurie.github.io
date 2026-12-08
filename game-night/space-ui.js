@@ -1,10 +1,10 @@
 // "תחנת החלל" – shell: HUD, panels, popups, save/load, offline, daily gift, settings, ending screens [SHELL]
 // Logic lives in space-econ.js (pure), rendering in space-scene.js (PixiJS). This file wires them to the HTML UI.
 // Works without the scene too (CSS fallback asteroid + HTML comet), so the game is playable even if WebGL fails.
-import * as E from './space-econ.js?v=57';
-import * as A from './space/manifest.js?v=57';
+import * as E from './space-econ.js?v=58';
+import * as A from './space/manifest.js?v=58';
 
-export const VERSION = 57;
+export const VERSION = 58;
 const params = new URLSearchParams(location.search);
 const debugOn = params.get('debug') === '1';
 
@@ -530,8 +530,19 @@ const VIEWS = {
         setText($('.m-ms span', row), '');
         $('.m-ms .bar i', row).style.width = '0%';
       } else {
-        setHTML($('.m-prod', row), !info.allowed ? 'חסום באתגר "שלושה בלבד"'
-          : info.count ? `<b>${fmt(info.prod)}</b> לשנייה<span class="each"> · ${fmt(info.each)} כל אחד</span>` : `כל אחד מייצר <b>${fmt(info.each)}</b> לשנייה`);
+        if (!info.allowed) setHTML($('.m-prod', row), 'חסום באתגר "שלושה בלבד"');
+        else {
+          // now vs. after buying the chosen amount (per second): this machine, plus the whole station
+          const af = game.machineIf(i, amt), tot = game.prodBase();
+          const gain = af.machine.sub(info.prod);
+          const msN = (n) => E.milestoneList(n).filter(([c]) => c <= n).length;
+          const ms = msN(info.count + amt) > msN(info.count) ? ' <i class="ms">✨</i>' : '';
+          setHTML($('.m-prod', row), `<div class="pp">
+              <div class="pc"><small>עכשיו</small><b>${fmt(info.prod)}</b><small>אחד: ${fmt(info.each)}</small></div>
+              <div class="pc after"><small>אחרי ×${amt}${ms}</small><b>${fmt(af.machine)}</b><small class="up">${signed(gain)}</small></div>
+            </div>
+            <div class="ptot">כל התחנה: ${fmt(tot)} ← <b>${fmt(af.total)}</b></div>`);
+        }
         const prev = prevMilestone(info.count), nx = info.next;
         $('.m-ms .bar i', row).style.width = `${clamp((info.count - prev) / (nx.count - prev), 0, 1) * 100}%`;
         setText($('.m-ms span', row), `${info.count}/${nx.count} ← ×${nx.mult}`);

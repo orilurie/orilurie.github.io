@@ -5,7 +5,7 @@
 //   per frame, AFTER mixer.update():  look.update(dt)   (re-applies bone scales, blink)
 //   look.setMouth(0..1)   look.blink()   look.horn / look.head / look.eyes / look.ears
 // THREE is passed in so this file has no import of its own.
-import { UNICORN } from './manifest.js?v=57';
+import { UNICORN } from './manifest.js?v=58';
 
 export function applyUnicornLook(root, THREE, opts = {}) {
   const o = { ...UNICORN.look, ...opts };

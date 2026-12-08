@@ -6,7 +6,7 @@
 //   supernovaFx() → Promise, gateStage(n), endingFx() → Promise, onTap(cb), resize(), setQuality(q), destroy() }>
 // All coordinates are container px. The composition is laid out under the HTML HUD (#hud) so the counter never
 // covers the asteroid. Everything is pooled / capped so a mid phone keeps 60 fps.
-import * as A from './space/manifest.js?v=57';
+import * as A from './space/manifest.js?v=58';
 
 const PIXI_URLS = [
   'https://cdn.jsdelivr.net/npm/pixi.js@7.4.2/dist/pixi.min.mjs',
