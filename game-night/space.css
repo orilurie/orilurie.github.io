@@ -17,6 +17,7 @@
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
+body.space { position: fixed; inset: 0; }
 body.space {
   background: var(--bg); color: var(--text);
   font: 500 15px/1.35 Rubik, system-ui, -apple-system, 'Segoe UI', Arial, sans-serif;
