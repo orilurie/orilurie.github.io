@@ -135,6 +135,7 @@ body[data-drawer="full"] { --drawer-h: var(--drawer-full); --play-bottom: var(--
 .views { flex: 1 1 auto; position: relative; overflow: hidden; container-type: inline-size; }
 .view { touch-action: pan-y; position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px 10px 16px; -webkit-overflow-scrolling: touch;
   opacity: 0; visibility: hidden; transform: translateY(8px); transition: opacity .22s, transform .22s var(--ease), visibility 0s .22s; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.2) transparent; }
+.view:not(.on) { pointer-events: none; }
 .view.on { opacity: 1; visibility: visible; transform: none; transition: opacity .22s, transform .22s var(--ease); }
 body[data-drawer="min"] .views { visibility: hidden; }
 
