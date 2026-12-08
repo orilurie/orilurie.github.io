@@ -8,17 +8,26 @@ export const VERSION = 56;
 const params = new URLSearchParams(location.search);
 const debugOn = params.get('debug') === '1';
 
-fetch(`version.json?t=${Date.now()}`, { cache: 'no-store' })
-  .then(r => r.json())
-  .then(({ version }) => {
-    if (version <= VERSION) return;
-    const key = `space-reloaded-${version}`;
-    try { if (sessionStorage.getItem(key)) return; sessionStorage.setItem(key, '1'); } catch {}
-    try { saveNow(); } catch {}
-    params.set('v', version);
-    location.replace(`${location.pathname}?${params}${location.hash}`);
-  })
-  .catch(() => {});
+// The save timestamp is read synchronously before anything can rewrite it (version reload, pagehide while loading…),
+// so the offline time is never lost. It is a high-water mark: setting the clock back never moves it back.
+const SAVE_T0 = 'space-save-t';
+const BOOT_T = (() => { try { return +localStorage.getItem(SAVE_T0) || 0; } catch { return 0; } })();
+let booted = false, versionCheckedAt = 0;
+function checkVersion() {
+  versionCheckedAt = Date.now();
+  fetch(`version.json?t=${Date.now()}`, { cache: 'no-store' })
+    .then(r => r.json())
+    .then(({ version }) => {
+      if (version <= VERSION) return;
+      const key = `space-reloaded-${version}`;
+      try { if (sessionStorage.getItem(key)) return; sessionStorage.setItem(key, '1'); } catch {}
+      if (booted) try { saveNow(); } catch {}
+      params.set('v', version);
+      location.replace(`${location.pathname}?${params}${location.hash}`);
+    })
+    .catch(() => {});
+}
+checkVersion();
 
 const { D, fmt, fmtTime, MACHINES, GATE, CHALLENGES } = E;
 const $ = (s, r = document) => r.querySelector(s);
@@ -29,7 +38,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const now = () => performance.now();
 
 // ---------------------------------------------------------------- storage
-const SAVE_KEY = 'space-save', SAVE_T = 'space-save-t', SET_KEY = 'space-settings', UI_KEY = 'space-ui';
+const SAVE_KEY = 'space-save', SAVE_T = SAVE_T0, SET_KEY = 'space-settings', UI_KEY = 'space-ui';
 const SET = { sound: true, music: true, vibrate: true, quality: 'high', amount: 1 };
 try { Object.assign(SET, JSON.parse(localStorage.getItem(SET_KEY) || '{}')); } catch {}
 const saveSet = () => { try { localStorage.setItem(SET_KEY, JSON.stringify(SET)); } catch {} };
@@ -38,15 +47,27 @@ try { Object.assign(UI, JSON.parse(localStorage.getItem(UI_KEY) || '{}')); } cat
 const saveUI = () => { try { localStorage.setItem(UI_KEY, JSON.stringify(UI)); } catch {} };
 
 let game = null, endingOn = false;
+// a save is only accepted if it parses AND actually runs (the econ sanitizes, this catches anything left)
+function trySave(o) { const g = E.createGame(o); g.tick(0.01); g.machineInfo(0); g.upgradeList(); g.gateInfo(); g.serialize(); return g; }
+let saveBroken = false;
 function loadGame() {
   let raw = null;
   try { raw = localStorage.getItem(SAVE_KEY); } catch {}
-  try { game = E.createGame(raw || null); } catch (e) { console.warn('space: bad save, starting fresh', e); game = E.createGame(null); }
+  if (raw) {
+    try { game = trySave(JSON.parse(raw)); }
+    catch (e) {
+      console.warn('space: bad save, starting fresh (backup in space-save-bak)', e);
+      try { localStorage.setItem('space-save-bak', raw); } catch {}
+      saveBroken = true; raw = null;
+    }
+  }
+  if (!game) game = E.createGame(null);
   return raw;
 }
+const saveHW = () => { try { return +localStorage.getItem(SAVE_T) || 0; } catch { return 0; } };
 function saveNow() {
-  if (!game) return;
-  try { localStorage.setItem(SAVE_KEY, game.serialize()); localStorage.setItem(SAVE_T, String(Date.now())); } catch {}
+  if (!game || stopSaving) return;
+  try { localStorage.setItem(SAVE_KEY, game.serialize()); localStorage.setItem(SAVE_T, String(Math.max(Date.now(), saveHW()))); } catch {}
 }
 // export code: "SPACE1:" + base64(utf-8 json)
 const b64e = (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
@@ -60,8 +81,7 @@ function importCode(code) {
   else json = b64d(code);
   const o = JSON.parse(json);
   if (!o || typeof o !== 'object' || !Array.isArray(o.machines)) throw new Error('not a save');
-  E.createGame(o);                         // validates / migrates
-  return json;
+  return trySave(o).serialize();           // validates by running it; stores the sanitized save
 }
 
 // ---------------------------------------------------------------- icons (CSS-sized sprites from the icons atlas)
@@ -77,13 +97,24 @@ const cost = (x, icon = 'crystal') => `<span class="cost">${ic(icon)}${fmt(x)}</
 // ---------------------------------------------------------------- audio
 let actx = null, sfxBus = null, audioReady = false;
 const sfxBuf = {}, sfxLast = {};
+// iOS: only touchend/click count as audio gestures (not pointerdown = touchstart); the context can also be
+// 'interrupted' (calls, Siri, background), so every gesture re-resumes it and restarts paused music.
 function unlockAudio() {
-  if (actx) { if (actx.state === 'suspended') actx.resume().catch(() => {}); return; }
-  try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch { return; }
-  sfxBus = actx.createGain(); sfxBus.gain.value = 0.9; sfxBus.connect(actx.destination);
-  audioReady = true;
-  loadSfx();
-  syncMusic();
+  if (!actx) {
+    try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch { return; }
+    sfxBus = actx.createGain(); sfxBus.gain.value = 0.9; sfxBus.connect(actx.destination);
+    audioReady = true;
+    loadSfx();
+  }
+  if (actx.state !== 'running') actx.resume().catch(() => {});
+  if (!unlockAudio.primed) {
+    unlockAudio.primed = true;
+    try { const b = actx.createBuffer(1, 1, 22050), s = actx.createBufferSource(); s.buffer = b; s.connect(actx.destination); s.start(0); } catch {}
+    // two persistent <audio> elements, primed inside the gesture; later tracks just swap .src (no new Audio() outside a gesture)
+    const src0 = `${A.BASE}${A.MUSIC[musicIndex()].src}?v=${A.ASSET_VERSION}`;
+    for (const el of music.els) { if (!el.getAttribute('src')) el.src = src0; el.muted = true; el.play().then(() => { el.pause(); el.muted = false; }).catch(() => { el.muted = false; }); }
+  }
+  if (SET.music && (!music.el || music.el.paused)) syncMusic();
 }
 async function loadSfx() {
   const jobs = [];
@@ -112,22 +143,24 @@ function sfx(name, vol = 1, rate = 1) {
   s.connect(g).connect(sfxBus); s.start();
   return s;
 }
-const buzz = (p) => { if (!SET.vibrate) return; try { navigator.vibrate && navigator.vibrate(p); } catch {} };
+const buzz = (p) => { if (!SET.vibrate || navigator.userActivation?.hasBeenActive === false) return; try { navigator.vibrate && navigator.vibrate(p); } catch {} };
 
-// music: one <audio> element per track, crossfaded on galaxy change, lazily created
-const music = { el: null, idx: -1, fadeT: 0 };
+// music: two persistent <audio> elements, crossfaded on galaxy change by swapping their src
+const music = { el: null, idx: -1, fadeT: 0, els: [0, 1].map(() => { const a = new Audio(); a.loop = true; a.preload = 'none'; a.volume = 0; return a; }), k: 0 };
 function musicIndex() { const g = game.galaxy(); return (g.music ?? 0) % A.MUSIC.length; }
 function syncMusic() {
   const want = SET.music && audioReady && !document.hidden && !endingOn;
   const idx = musicIndex();
   if (want && (!music.el || music.idx !== idx)) {
     const old = music.el;
-    const el = new Audio(`${A.BASE}${A.MUSIC[idx].src}?v=${A.ASSET_VERSION}`);
-    el.loop = true; el.volume = 0; el.preload = 'auto';
+    music.k ^= 1;
+    const el = music.els[music.k];
+    if (el === old) return;
+    el.src = `${A.BASE}${A.MUSIC[idx].src}?v=${A.ASSET_VERSION}`; el.volume = 0; el.preload = 'auto';
     music.el = el; music.idx = idx;
     el.play().catch(() => {});
     fadeAudio(el, A.MUSIC_VOLUME * 0.7, 1600);
-    if (old) fadeAudio(old, 0, 1200, () => { old.pause(); old.src = ''; });
+    if (old) fadeAudio(old, 0, 1200, () => { if (old !== music.el) old.pause(); });
   } else if (want && music.el.paused) { music.el.play().catch(() => {}); fadeAudio(music.el, A.MUSIC_VOLUME * 0.7, 800); }
   else if (!want && music.el && !music.el.paused) { const el = music.el; fadeAudio(el, 0, 500, () => el.pause()); }
 }
@@ -140,8 +173,9 @@ function fadeAudio(el, to, ms, done) {
   };
   step();
 }
-addEventListener('pointerdown', unlockAudio, { capture: true });
-addEventListener('keydown', unlockAudio, { capture: true });
+for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) addEventListener(ev, unlockAudio, { capture: true });
+// iOS Safari ignores user-scalable=no: block pinch zoom
+document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
 
 // ---------------------------------------------------------------- DOM refs
 const $play = $('#play'), $stage = $('#stage'), $fx = $('#fx'), $rock = $('#rock'), $cometFb = $('#comet-fb');
@@ -164,8 +198,9 @@ function applyTheme() {
   st.setProperty('--bg', bg); st.setProperty('--neb', neb); st.setProperty('--accent', acc);
   st.setProperty('--neb-hue', `${Math.round(hexHue(neb) - 40)}deg`);
   $('meta[name="theme-color"]').content = bg;
-  $galName.textContent = g.name;
+  $galName.textContent = galaxyLabel();
   $('#hud-galaxy').title = `${g.bonusName}: ${g.bonusDesc}`;
+  const gi = $('#hud-galaxy .ico'); if (gi) gi.style.cssText = icss(A.BONUS_ICONS[g.bonus] || 'galaxy');
 }
 
 // ---------------------------------------------------------------- scene (or fallback)
@@ -256,7 +291,7 @@ function doTap(x, y) {
   const text = '+' + fmt(v);
   if (scene) sceneCall('tapFx', x, y, text);
   else fxNumber(x, y, text, storm);
-  if (tapCount % 4 === 1 || storm) flyCrystals({ x, y }, storm ? 3 : 1);
+  if (tapCount % 2 === 1 || storm) flyCrystals({ x, y }, storm || tapCount < 30 ? 3 : 2);
 }
 
 // ---------------------------------------------------------------- comets
@@ -281,27 +316,51 @@ function catchComet() {
   return r;
 }
 
+// galaxy 7 is replayed several times before the last gate stages: show which cycle this is
+function galaxyLabel() {
+  const s = game.state, g = game.galaxy();
+  return s.galaxy === 7 && s.supernovas > 6 ? `${g.name} · מחזור ${s.supernovas - 5}` : g.name;
+}
+// "+480 סקסטיליון" for RTL: the signed number is an LTR island, the Hebrew word stays on its left
+function signed(x, opts) {
+  const t = fmt(x, opts), i = t.indexOf(' ');
+  return i < 0 ? `<bdi dir="ltr">+${t}</bdi>` : `<bdi dir="ltr">+${t.slice(0, i)}</bdi> ${t.slice(i + 1)}`;
+}
+
 // Hebrew "to <name>": ל + name, and the definite ה merges into it (לסומבררו, not להסומבררו)
 const toName = (n) => 'ל' + (n.startsWith('ה') ? n.slice(1) : n);
 
 // ---------------------------------------------------------------- toasts
 const toastQ = [];
+let toastHold = false, lastAch = null;
 function toast({ icon = 'crystal', title = '', text = '', cls = '', ms = 3200, key = '', prio = false }) {
+  // achievements that arrive within 1 s merge into one toast
+  if (cls === 'tach') {
+    const t = now();
+    if (lastAch && t - lastAch.at < 1000 && toastQ.includes(lastAch.item)) {
+      lastAch.n++; lastAch.at = t;
+      Object.assign(lastAch.item, { cls: 'tach multi', title: `${lastAch.n} הישגים חדשים!`, text: `${lastAch.names.concat(title).slice(-3).join(' · ')} · +${lastAch.n}% ייצור` });
+      lastAch.names.push(title);
+      return;
+    }
+  }
   // a keyed toast replaces a queued one with the same key (e.g. only the newest "welcome to galaxy X")
   if (key) for (let i = toastQ.length - 1; i >= 0; i--) if (toastQ[i].key === key) toastQ.splice(i, 1);
   // keep the queue short: old achievement / milestone toasts are dropped first
   while (toastQ.length > 5) { const i = toastQ.findIndex(t => !t.key); toastQ.splice(i >= 0 ? i : 0, 1); }
-  toastQ[prio ? 'unshift' : 'push']({ icon, title, text, cls, ms, key });
-  pumpToasts();
+  const item = { icon, title, text, cls, ms, key };
+  toastQ[prio ? 'unshift' : 'push'](item);
+  if (cls === 'tach') lastAch = { at: now(), item, n: 1, names: [title] };
+  // hold a freshly queued toast a moment so a burst can merge
+  setTimeout(pumpToasts, cls === 'tach' ? 250 : 0);
 }
 function pumpToasts() {
-  if (endingOn) return;
+  if (endingOn || toastHold) return;
   while (toastQ.length && $toasts.children.length < 2) {
     const t = toastQ.shift();
     const el = document.createElement('div');
     el.className = `toast ${t.cls}`;
     el.innerHTML = `${ic(t.icon)}<div><b>${esc(t.title)}</b>${t.text ? `<small>${esc(t.text)}</small>` : ''}</div>`;
-    el.addEventListener('pointerdown', () => drop());
     $toasts.appendChild(el);
     let gone = false;
     const drop = () => { if (gone) return; gone = true; el.classList.add('out'); setTimeout(() => { el.remove(); pumpToasts(); }, 340); };
@@ -343,7 +402,7 @@ function countUp(el, target, ms = 1200) {
   const T = D.from(target), t0 = now();
   const step = () => {
     const k = clamp((now() - t0) / ms, 0, 1), e = 1 - Math.pow(1 - k, 3);
-    el.textContent = '+' + fmt(k >= 1 ? T : T.mul(e));
+    const h = signed(k >= 1 ? T : T.mul(e)); if (el.dataset.h !== h) { el.dataset.h = h; el.innerHTML = h; }
     if (k < 1 && el.isConnected) requestAnimationFrame(step);
   };
   step();
@@ -363,7 +422,8 @@ $tabs.innerHTML = TABS.map(t => `<button class="tab" role="tab" data-t="${t.id}"
 $views.innerHTML = TABS.map(t => `<section class="view" data-v="${t.id}" role="tabpanel"></section>`).join('');
 const view = (id) => $(`.view[data-v="${id}"]`, $views);
 const isSide = () => matchMedia('(min-aspect-ratio: 5/4) and (min-width: 600px)').matches;
-function setDrawer(st) { document.body.dataset.drawer = st; }
+// during the ending the panel stays collapsed (the gate ring and credits need the whole screen)
+function setDrawer(st) { if (endingOn && st !== 'min') return; document.body.dataset.drawer = st; }
 function openTab(id, { toggle = false } = {}) {
   if (!TABS.some(t => t.id === id)) id = 'machines';
   const same = UI.tab === id;
@@ -417,11 +477,7 @@ function renderView(id, force) {
 }
 const AMOUNTS = [1, 10, 100, 'max'];
 let mKey = '';
-const prevMilestone = (count) => {
-  let p = 0;
-  for (const [c] of E.milestoneList(Math.max(count, 300))) { if (c <= count) p = c; else break; }
-  return p;
-};
+const prevMilestone = (c) => c >= 300 ? Math.floor(c / 100) * 100 : ([...E.MILESTONES].reverse().find(([x]) => x <= c)?.[0] || 0);
 // hold-to-repeat buttons
 function holdRepeat(el, fn) {
   let t1 = 0, t2 = 0, n = 0;
@@ -475,7 +531,7 @@ const VIEWS = {
         $('.m-ms .bar i', row).style.width = '0%';
       } else {
         setHTML($('.m-prod', row), !info.allowed ? 'חסום באתגר "שלושה בלבד"'
-          : info.count ? `<b>${fmt(info.prod)}</b> לשנייה · ${fmt(info.each)} כל אחד` : `כל אחד מייצר <b>${fmt(info.each)}</b> לשנייה`);
+          : info.count ? `<b>${fmt(info.prod)}</b> לשנייה<span class="each"> · ${fmt(info.each)} כל אחד</span>` : `כל אחד מייצר <b>${fmt(info.each)}</b> לשנייה`);
         const prev = prevMilestone(info.count), nx = info.next;
         $('.m-ms .bar i', row).style.width = `${clamp((info.count - prev) / (nx.count - prev), 0, 1) * 100}%`;
         setText($('.m-ms span', row), `${info.count}/${nx.count} ← ×${nx.mult}`);
@@ -496,7 +552,7 @@ const VIEWS = {
       v.dataset.key = key;
       if (!UI.selU || !list.some(u => u.id === UI.selU)) UI.selU = list[0]?.id || null;
       v.innerHTML = `<div class="v-head"><h2>שדרוגים</h2><span class="sub">${list.length} זמינים</span>
-          <button class="btn ghost" id="buy-all" style="min-height:38px;padding:4px 12px">קנה הכל</button></div>
+          <button class="btn ghost buy-all" id="buy-all">קנה הכל</button></div>
         <div class="uinfo card" id="uinfo"></div>
         ${list.length ? `<div class="ugrid">${list.map(u => `<button class="utile" data-u="${u.id}" aria-label="${esc(u.name)}">
           ${u.kind === 'machine' || u.kind === 'global' ? `<span class="k">×${u.mult}</span>` : ''}${ic(A.upgradeIcon(u))}
@@ -514,14 +570,16 @@ const VIEWS = {
         VIEWS.upgrades(v, true);
       };
     }
-    const s = game.state;
+    // prices come from upgradeList(): they include the galaxy's cost scale (the raw table price does not)
+    const byId = Object.fromEntries(list.map(u => [u.id, u]));
     for (const t of $$('.utile', v)) {
-      const u = E.UPGRADE_BY_ID[t.dataset.u];
-      t.classList.toggle('can', s.crystals.gte(u.cost));
+      const u = byId[t.dataset.u];
+      t.classList.toggle('can', !!u && u.canBuy);
       t.classList.toggle('sel', t.dataset.u === UI.selU);
+      if (u) setText($('.cost', t), fmt(u.cost));
     }
-    $('#buy-all', v).disabled = !list.some(u => s.crystals.gte(u.cost));
-    const info = $('#uinfo', v), u = UI.selU && E.UPGRADE_BY_ID[UI.selU];
+    $('#buy-all', v).disabled = !list.some(u => u.canBuy);
+    const info = $('#uinfo', v), u = UI.selU && byId[UI.selU];
     if (!u) { info.hidden = true; return; }
     info.hidden = false;
     let gain = '';
@@ -529,7 +587,7 @@ const VIEWS = {
       const d = game.prodIf('upgrade', u.id).sub(game.prodBase());
       gain = `+${fmt(d)} לשנייה`;
     } else if (u.kind === 'tap') gain = `הקשה: ${fmt(game.tapIf(u.id))}`;
-    const can = s.crystals.gte(u.cost);
+    const can = u.canBuy;
     const html = `${ic(A.upgradeIcon(u))}<div><b>${esc(u.name)}</b><small>${esc(u.desc)}</small>${gain ? `<small class="gain">${gain}</small>` : ''}</div>
       <button class="btn ${can ? 'gold' : 'no'}" data-buy style="min-width:96px">${cost(u.cost)}</button>`;
     if (info.dataset.h !== html) { info.dataset.h = html; info.innerHTML = html; $('[data-buy]', info).onclick = () => buyUpgrade(u.id); }
@@ -550,16 +608,16 @@ const VIEWS = {
     // are never replaced between pointerdown and click (a constant re-render swallowed taps)
     const key = [!!block, block && block.gate, s.galaxy, s.endless, s.stardust.toString(), shop.map(x => x.level + ':' + x.canBuy).join()].join('|');
     if (!force && key === v.dataset.key) {
-      setText($('[data-pend]', v), '+' + fmt(pend, { int: true }));
+      setHTML($('[data-pend]', v), signed(pend, { int: true }));
       setText($('[data-next]', v), fmt(nextAt));
       setText($('[data-after]', v), '×' + fmt(after));
       setText($('[data-btxt]', v), '🔒 ' + blockTxt);
       return;
     }
     v.dataset.key = key;
-    v.innerHTML = `<div class="v-head"><h2>סופרנובה</h2><span class="sub">גלקסיה ${s.galaxy > 7 ? '∞ ' + (s.galaxy - 7) : s.galaxy} · ${s.supernovas} פיצוצים</span></div>
+    v.innerHTML = `<div class="v-head"><h2>סופרנובה</h2><span class="sub">${esc(galaxyLabel())} · ${s.supernovas} פיצוצים</span></div>
       <div class="card nova-hero">
-        <div class="nova-gain">${ic('stardust')}<span data-pend>+${fmt(pend, { int: true })}</span></div>
+        <div class="nova-gain">${ic('stardust')}<span data-pend>${signed(pend, { int: true })}</span></div>
         <p>אבק כוכבים שיתקבל · הבא ב־<b data-next>${fmt(nextAt)}</b> גבישים בגלקסיה</p>
         <p>מכפיל הייצור: <b>×${fmt(mults.stardust)}</b> ← <b style="color:var(--gold)" data-after>×${fmt(after)}</b></p>
         <div class="nova-next"><span class="swatch" style="background:radial-gradient(circle at 35% 35%, ${ng.tint[2]}, ${ng.tint[1]} 55%, ${ng.tint[0]});--sw2:${ng.tint[2]}"></span>
@@ -583,7 +641,7 @@ const VIEWS = {
     const s = game.state, gi = game.gateInfo();
     const cur = gi.find(g => !g.built);
     const pct = cur && cur.available ? clamp(s.crystals.div(cur.cost).toNumber(), 0, 1) : 0;
-    const key = gi.map(g => `${g.built}${g.available}${g.canBuy}`).join() + s.completed;
+    const key = gi.map(g => `${g.built}${g.available}${g.canBuy}`).join() + s.completed + s.supernovas;
     if (force || key !== v.dataset.key) {
       v.dataset.key = key;
       const R = 42, C = 2 * Math.PI * R, segLen = C / 10;
@@ -597,12 +655,13 @@ const VIEWS = {
         ${gi.map(g => `<div class="grow card ${g.built ? 'built' : g.available ? 'cur' : g.locked ? 'locked' : ''}" data-s="${g.stage}">
           <span class="num">${g.built ? '✓' : g.stage}</span>
           <div><b>${esc(g.name)}</b><small>${g.built ? 'נבנה' : g.locked ? `🔒 נפתח בגלקסיה ${g.galaxy} (${esc(E.GALAXIES[g.galaxy - 1].name)})` : g.available ? `${fmt(g.cost)} גבישים` : 'אחרי השלב הקודם'}</small>
-          ${g.available ? '<div class="bar gold"><i></i></div>' : ''}</div>
+          ${g.available ? '<div class="bar gold"><i></i></div><small class="eta" data-eta></small>' : ''}</div>
           ${g.available ? `<button class="btn ${g.canBuy ? 'gold' : 'no'}" data-gate>${cost(g.cost)}</button>` : ''}</div>`).join('')}`;
       const gb = $('[data-gate]', v); if (gb) gb.onclick = buyGate;
       const ec = $('#end-choice', v); if (ec) ec.onclick = showChoice;
     }
     const bar = $('.grow.cur .bar i', v); if (bar) bar.style.width = `${pct * 100}%`;
+    const eta = $('[data-eta]', v); if (eta && cur) setText(eta, gateEta(cur.cost));
   },
 
   ach(v, force) {
@@ -674,7 +733,7 @@ const VIEWS = {
         <button class="btn ghost" data-dbg="gal">גלקסיה +1</button><button class="btn ghost" data-dbg="gate">שלב שער</button><button class="btn ghost" data-dbg="end">סיום</button>
       </div></div>` : ''}
       <div class="set-foot">גרסה ${VERSION}${debugOn ? ' · debug' : ''}<br>${esc(A.CREDITS_SHORT)}<br>
-        <a href="space/CREDITS.txt" target="_blank" rel="noopener">קרדיטים מלאים</a> · <a href="./${debugOn ? '?debug=1' : ''}">לכל המשחקים</a></div>`;
+        <a class="foot-link" href="space/CREDITS.txt" target="_blank" rel="noopener">קרדיטים מלאים</a> · <a class="foot-link" href="./${debugOn ? '?debug=1' : ''}">לכל המשחקים</a></div>`;
     for (const b of $$('[data-set]', v)) b.onclick = () => {
       const k = b.dataset.set; SET[k] = !SET[k]; saveSet();
       b.classList.toggle('on', SET[k]); b.setAttribute('aria-checked', SET[k]);
@@ -708,7 +767,7 @@ const VIEWS = {
           try {
             const json = importCode($('textarea', card).value);
             stopSaving = true;
-            localStorage.setItem(SAVE_KEY, json); localStorage.setItem(SAVE_T, String(Date.now()));
+            localStorage.setItem(SAVE_KEY, json); localStorage.setItem(SAVE_T, String(Math.max(Date.now(), saveHW())));
             close(true); location.reload();
           } catch (e) { $('.err', card).hidden = false; sfx('error'); }
         };
@@ -726,12 +785,36 @@ const VIEWS = {
   },
 };
 
+// "עוד ~X דק׳" while the stage is within reach of this galaxy's income; otherwise (galaxy 7: the big last
+// stages) roughly how many more supernovas – each one lifts the galaxy's scale by about 5 orders of magnitude
+function gateEta(c) {
+  const s = game.state, p = game.prodBase();
+  if (s.crystals.gte(c)) return 'אפשר לבנות!';
+  const sec = p.m > 0 ? c.sub(s.crystals).div(p).toNumber() : Infinity;
+  if (sec < 90 * 60) return `עוד ~${sec < 60 ? 'דקה' : Math.ceil(sec / 60) + ' דק׳'} בקצב הנוכחי`;
+  if (s.galaxy >= 7) {
+    const n = Math.max(1, Math.round((c.log10() - s.galaxyLifetime.max(s.crystals).max(1).log10()) / 5));
+    return `עוד ~${n} ${n === 1 ? 'סופרנובה' : 'סופרנובות'} עד שהשלב יהיה בהישג יד`;
+  }
+  return 'עוד הרבה זמן – כדאי לשדרג קודם';
+}
+
 // tiny DOM helpers that avoid needless writes
 function setText(el, t) { t = String(t); if (el && el.textContent !== t) el.textContent = t; }
 function setHTML(el, h) { if (el && el.dataset.h !== h) { el.dataset.h = h; el.innerHTML = h; } }
 
 // ---------------------------------------------------------------- actions
+let threeAsk = false;
 function buyMachine(i, rep = 0) {
+  const s = game.state;
+  if (s.challenge === 'three' && !s.threeSet.includes(i) && s.threeSet.length === 2) {
+    if (rep || threeAsk) return false;
+    if (!game.machineInfo(i).canBuy) { sfx('error'); return false; }
+    threeAsk = true;
+    confirmBox('הסוג השלישי והאחרון', `${esc(MACHINES[i].name)} יהיה הסוג השלישי והאחרון בגלקסיה הזאת. אחריו אי אפשר לקנות סוגים אחרים עד הסופרנובה הבאה.`, 'כן, לקנות')
+      .then(ok => { threeAsk = false; if (ok && !game.buy(i, SET.amount === 'max' ? 'max' : SET.amount)) sfx('error'); });
+    return false;
+  }
   const n = SET.amount === 'max' ? 'max' : SET.amount;
   const got = game.buy(i, n);
   if (!got) { if (!rep) { sfx('error'); buzz(30); } return false; }
@@ -750,7 +833,7 @@ async function askSupernova() {
   if (!game.canSupernova()) { sfx('error'); return; }
   const pend = game.pendingStardust();
   const ok = await modal(`${ic('supernova', 'hero-ico')}<h2>לפוצץ את הכוכב?</h2>
-    <div class="amount">${ic('stardust')}<span>+${fmt(pend, { int: true })}</span></div>
+    <div class="amount">${ic('stardust')}<span>${signed(pend, { int: true })}</span></div>
     <p>הגבישים, המכונות והשדרוגים יתאפסו. אבק הכוכבים מגדיל את הייצור לתמיד.</p>
     <div class="btns"><button class="btn gold big" data-yes>💥 סופרנובה!</button><button class="btn ghost" data-close>עוד לא</button></div>`,
   (card, close) => { $('[data-yes]', card).onclick = () => close(true); });
@@ -762,6 +845,8 @@ async function runSupernova() {
   novaBusy = true;
   saveNow();
   sfx('supernovaCharge'); buzz([30, 60, 30, 60, 30, 60, 200]);
+  toastHold = true;
+  for (const t of [...$toasts.children]) t.remove();      // a clean screen for the charge and the boom
   if (!isSide()) setDrawer('min');
   const fx = scene ? sceneCall('supernovaFx') : null;
   setTimeout(() => { sfx('supernova'); buzz(300); }, 2450);
@@ -776,9 +861,13 @@ async function runSupernova() {
     // so the reset always lands close to the boom sound
     await Promise.all([sleep(2700), withTimeout(Promise.resolve(fx), 3600).catch(() => {})]);
   }
+  toastHold = true;
+  for (const t of [...$toasts.children]) t.remove();
   game.supernova();
   novaBusy = false;
-  setDrawer('half');
+  // the flash fades and the new galaxy fades in on the full screen; then the toasts (welcome first), then the panel
+  setTimeout(() => { toastHold = false; pumpToasts(); }, 1800);
+  setTimeout(() => { if (!novaBusy && !endingOn && !isSide() && document.body.dataset.drawer === 'min') setDrawer('half'); }, 2000);
 }
 
 // ---------------------------------------------------------------- game events
@@ -850,6 +939,10 @@ function onGameEvent(type, d) {
     case 'daily':
       sfx('daily');
       break;
+    case 'shop':
+      sceneCall('setMachines', game.state.machines.slice());
+      dirtyAll();
+      break;
   }
 }
 let dirtyT = 0;
@@ -885,7 +978,7 @@ function updateHud(dt) {
   bl.forEach((b, k) => {
     const el = $(`.buff[data-k="${k}"]`, $buffs); if (!el) return;
     el.style.setProperty('--p', clamp(b.t / b.dur, 0, 1));
-    setText($('.t', el), `${b.type === 'frenzy' ? '×' + b.mult : b.type === 'tapstorm' ? '👆×' + b.mult : '🌧️'} ${Math.ceil(b.t)}״`);
+    setHTML($('.t', el), `${b.type === 'rain' ? 'גשם' : `<bdi dir="ltr">×${b.mult}</bdi>`} · ${Math.ceil(b.t)} שנ׳`);
   });
   // crystal rain visuals
   if (bl.some(b => b.type === 'rain')) {
@@ -913,6 +1006,9 @@ function updateBadges() {
 
 // ---------------------------------------------------------------- offline + daily
 const dayNumber = (t = Date.now()) => Math.floor((t - new Date(t).getTimezoneOffset() * 60000) / 864e5);
+// the daily gift counts days on the save's time high-water mark, and is refused while the clock is behind it
+const clockBack = () => Date.now() < Math.max(BOOT_T, saveHW()) - 60000;
+const giftDay = () => dayNumber(Math.max(Date.now(), BOOT_T, saveHW()));
 async function offlinePopup(seconds) {
   const r = game.offline(seconds);
   if (r.gain.isZero() || seconds < 60) return;
@@ -926,8 +1022,8 @@ async function offlinePopup(seconds) {
   flyCrystals({ x: pr.width / 2, y: pr.height / 2 }, 10);
 }
 async function dailyPopup() {
-  const day = dayNumber();
-  if (!game.canDaily(day)) return;
+  const day = giftDay();
+  if (clockBack() || !game.canDaily(day)) return;
   const dl = game.state.daily;
   const streak = dl.last != null && day === dl.last + 1 ? dl.streak + 1 : 1;
   const pos = ((streak - 1) % 7) + 1;
@@ -939,7 +1035,7 @@ async function dailyPopup() {
     const b = $('[data-claim]', card);
     b.onclick = () => {
       if (b.dataset.done) { close(true); return; }
-      const r = game.claimDaily(dayNumber());
+      const r = clockBack() ? null : game.claimDaily(giftDay());
       if (!r) { close(null); return; }
       b.dataset.done = '1'; b.textContent = r.buff ? 'תודה! (+סערת ייצור)' : 'תודה!';
       $('[data-amt]', card).hidden = false; countUp($('[data-cnt]', card), r.amount);
@@ -954,6 +1050,7 @@ async function endingSequence(d) {
   endingOn = true; syncMusic();
   for (const t of [...$toasts.children]) t.remove();
   setDrawer('min');
+  await sleep(450);                 // let the drawer collapse (and the canvas resize) before the portal opens
   sfx('gateOpen'); buzz([80, 60, 120, 60, 300]);
   const fx = scene ? sceneCall('endingFx') : null;
   if (scene) await withTimeout(Promise.all([sleep(4000), Promise.resolve(fx)]), 16000).catch(() => {});
@@ -990,6 +1087,7 @@ function showCredits(st) {
   roll.addEventListener('animationend', next);
   $('.end-skip', $ending).onclick = next;
 }
+const CHAL_ICONS = { notap: 'up_tap', three: 'shield_silver', double: 'shop_offlineCap' };
 function showChoice() {
   endingOn = true; syncMusic();
   const s = game.state;
@@ -997,11 +1095,11 @@ function showChoice() {
   $ending.hidden = false;
   $ending.innerHTML = `<div class="choice">
     ${ic('gate', 'hero-ico')}<h1>מה עכשיו?</h1><p>השער פתוח. אפשר להמשיך לגלקסיות אינסופיות, או להתחיל מחדש חזקים יותר.</p>
-    <div class="card opt"><h2>♾️ המשך אינסופי</h2><p>ממשיכים מאותה נקודה. כל סופרנובה מובילה לגלקסיה ∞ חדשה, וכל אחת מכפילה את הייצור פי ${E.ENDLESS_MULT}.</p>
+    <div class="card opt"><h2>${ic('galaxy')} המשך אינסופי</h2><p>ממשיכים מאותה נקודה. כל סופרנובה מובילה לגלקסיה ∞ חדשה, וכל אחת מכפילה את הייצור פי ${E.ENDLESS_MULT}.</p>
       <button class="btn green wide" id="c-endless">המשך אינסופי</button></div>
-    <div class="card opt"><h2>🔁 משחק חדש+ ${s.ng + 1}</h2><p>הכל מתאפס חוץ מההישגים, ומקבלים ×${Math.pow(2, s.ng + 1)} ייצור לתמיד. אפשר לבחור אתגר:</p>
-      <div class="chal"><button data-c="" class="on"><span>🌟</span><span><b>בלי אתגר</b><small>משחק רגיל</small></span></button>
-      ${Object.entries(CHALLENGES).map(([k, c]) => `<button data-c="${k}"><span>${c.icon}</span><span><b>${esc(c.name)}</b><small>${esc(c.desc)}${s.stats.best[k] != null ? ` · שיא ${fmtTime(s.stats.best[k])}` : ''}</small></span></button>`).join('')}</div>
+    <div class="card opt"><h2>${ic('supernova')} משחק חדש+ ${s.ng + 1}</h2><p>הכל מתאפס חוץ מההישגים, ומקבלים ×${Math.pow(2, s.ng + 1)} ייצור לתמיד. אפשר לבחור אתגר:</p>
+      <div class="chal"><button data-c="" class="on"><span>${ic('star_gold')}</span><span><b>בלי אתגר</b><small>משחק רגיל</small></span></button>
+      ${Object.entries(CHALLENGES).map(([k, c]) => `<button data-c="${k}"><span>${ic(CHAL_ICONS[k] || 'star_silver')}</span><span><b>${esc(c.name)}</b><small>${esc(c.desc)}${s.stats.best[k] != null ? ` · שיא ${fmtTime(s.stats.best[k])}` : ''}</small></span></button>`).join('')}</div>
       <button class="btn gold wide" id="c-ng">משחק חדש+</button></div>
   </div>`;
   paintIcons($ending);
@@ -1018,14 +1116,18 @@ function showChoice() {
 }
 function closeEnding() {
   $ending.hidden = true; $ending.innerHTML = '';
-  endingOn = false; saveNow(); syncMusic(); dirtyAll(true); setDrawer('half');
+  endingOn = false; saveNow(); syncMusic(); dirtyAll(true); if (!isSide()) setDrawer('half');
   for (const t of [...$toasts.children]) t.remove();
   toastQ.splice(0, Math.max(0, toastQ.length - 2)); pumpToasts();
 }
 
 // ---------------------------------------------------------------- loop, save, visibility
-let last = now(), saveT = 0, stopSaving = false, panelT = 0;
+let last = now(), saveT = 0, stopSaving = false, panelT = 0, frameWarned = false;
 function frame() {
+  requestAnimationFrame(frame);
+  try { frameBody(); } catch (e) { if (!frameWarned) { frameWarned = true; console.warn('space: frame error', e); } }
+}
+function frameBody() {
   const t = now();
   let dt = (t - last) / 1000; last = t;
   if (dt > 0) {
@@ -1038,20 +1140,29 @@ function frame() {
       if (document.body.dataset.drawer !== 'min' || isSide()) renderView(UI.tab, !rendered[UI.tab]);
     }
     saveT += dt;
-    if (saveT >= 5) { saveT = 0; if (!stopSaving) saveNow(); }
+    if (saveT >= 5) { saveT = 0; if (booted) saveNow(); }
   }
-  requestAnimationFrame(frame);
 }
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { hiddenAt = Date.now(); if (!stopSaving) saveNow(); syncMusic(); return; }
-  const gap = hiddenAt ? (Date.now() - hiddenAt) / 1000 : 0;
+  if (!booted) return;
+  if (document.hidden) { hiddenAt = Date.now(); saveNow(); syncMusic(); return; }
+  const gap = hiddenAt ? Math.max(0, Date.now() - hiddenAt) / 1000 : 0;
   hiddenAt = 0; last = now();
+  if (actx && actx.state !== 'running') actx.resume().catch(() => {});
+  if (Date.now() - versionCheckedAt > 30 * 60000) checkVersion();
   if (gap > 60) offlinePopup(gap).then(() => dailyPopup());
   else if (gap > 0 && !endingOn) game.tick(gap);
   syncMusic();
 });
-addEventListener('pagehide', () => { if (!stopSaving) saveNow(); });
+addEventListener('pagehide', () => { if (booted) saveNow(); });
+// another tab saved the game: stop this one, or the two tabs would overwrite each other's progress
+addEventListener('storage', (e) => {
+  if (e.key !== SAVE_KEY || !e.newValue || stopSaving || !booted) return;
+  stopSaving = true;
+  modal(`${ic('galaxy', 'hero-ico')}<h2>המשחק פתוח בלשונית אחרת</h2><p>כדי לא לדרוס את ההתקדמות, הלשונית הזאת עצרה. אפשר לטעון אותה מחדש.</p>
+    <div class="btns"><button class="btn gold big" data-yes>טעינה מחדש</button></div>`, (card) => { $('[data-yes]', card).onclick = () => location.reload(); }, { closable: false });
+});
 
 // ---------------------------------------------------------------- debug
 function debugAct(k) {
@@ -1086,10 +1197,10 @@ if (debugOn) {
 (async function boot() {
   const raw = loadGame();
   game.onEvent(onGameEvent);
-  applyTheme();
+  try { applyTheme(); } catch (e) { console.warn(e); }
   shownC = game.state.crystals;
   if (isSide()) setDrawer('half');
-  openTab(UI.tab);
+  try { openTab(UI.tab); } catch (e) { console.warn(e); }
   const t0 = now();
   await loadScene();
   await sleep(Math.max(0, 500 - (now() - t0)));
@@ -1097,11 +1208,12 @@ if (debugOn) {
   last = now();
   requestAnimationFrame(frame);
   // offline earnings, then the daily gift; a finished game without a choice goes to the choice screen
-  let away = 0;
-  try { const t = +localStorage.getItem(SAVE_T); if (raw && t) away = (Date.now() - t) / 1000; } catch {}
-  if (game.state.completed && !game.state.endless) { showChoice(); return; }
-  if (away > 60) await offlinePopup(away);
-  else if (away > 0) game.tick(away);
+  const away = raw && BOOT_T ? Math.max(0, Date.now() - BOOT_T) / 1000 : 0;
+  if (saveBroken) toast({ icon: 'shield_bronze', title: 'השמירה הייתה פגומה', text: 'התחלנו משחק חדש. העותק הישן נשמר בגיבוי (space-save-bak).', ms: 7000 });
+  if (game.state.completed && !game.state.endless) { booted = true; showChoice(); return; }
+  const off = away > 60 ? offlinePopup(away) : (away > 0 && game.tick(away), null);   // credited synchronously
+  booted = true; saveNow();
+  if (off) await off;
   if (raw) await dailyPopup();
   else {
     toast({ icon: 'crystal', title: 'ברוכים הבאים לתחנת החלל!', text: 'הקישו על האסטרואיד כדי לכרות גבישים', ms: 6000 });

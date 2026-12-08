@@ -68,7 +68,7 @@ export class D {
   min(b) { b = D.from(b); return this.lte(b) ? this : b; }
   floor() { return this.e >= 16 ? this : mk(Math.floor(this.toNumber()), 0); }
   toNumber() { return this.e > 308 ? (this.m > 0 ? Infinity : -Infinity) : this.e < -324 ? 0 : this.m * Math.pow(10, this.e); }
-  toString() { return this.m === 0 ? '0' : `${+this.m.toPrecision(15)}e${this.e}`; }
+  toString() { return this.m === 0 ? '0' : `${this.m}e${this.e}`; }   // shortest exact form: saves round-trip bit-for-bit
   toJSON() { return this.toString(); }
 }
 function mk(m, e) {
@@ -89,18 +89,19 @@ export const d = (x) => D.from(x);
 export const SUFFIXES = ['', 'אלף', 'מיליון', 'מיליארד', 'טריליון', 'קוודריליון', 'קווינטיליון', 'סקסטיליון',
   'ספטיליון', 'אוקטיליון', 'נוניליון', 'דציליון'];
 function trunc(v, digits) { const p = Math.pow(10, digits); const t = (Math.floor(v * p + 1e-9) / p).toFixed(digits); return digits ? t.replace(/\.?0+$/, '') : t; }
-// fmt(1234) → "1.23 אלף", fmt(5e40) → "5e40"; small values keep one decimal below 10 ("2.5").
+// fmt(1234) → "1.23 אלף", fmt(5e40) → "5e40"; small values keep one decimal below 10 ("2.5"), two below 1 ("0.25").
+const FMT_GROUPS = 6;   // suffixes up to קוודריליון (1e15–1e17); from 1e18 scientific (long Hebrew names are hard to compare)
 export function fmt(x, opts = {}) {
   const v = D.from(x);
   if (v.m < 0) return '-' + fmt(v.neg(), opts);
   if (v.m === 0) return '0';
   if (v.e < 3) {
     const n = v.toNumber();
-    if (n < 10 && !opts.int) return trunc(n, 1);
+    if (n < 10 && !opts.int) return trunc(n, n < 1 ? 2 : 1);
     return String(Math.floor(n + 1e-9));
   }
   const g = Math.floor(v.e / 3);
-  if (g < SUFFIXES.length) {
+  if (g < FMT_GROUPS) {
     const n = v.m * Math.pow(10, v.e - g * 3);
     return `${trunc(n, n < 10 ? 2 : n < 100 ? 1 : 0)} ${SUFFIXES[g]}`;
   }
@@ -152,7 +153,7 @@ function milestoneMult(count, boost) {
 
 // ---- upgrades (reset at supernova). kind: machine | tap | global | comet
 const TIER_NAMES = ['כיול', 'להבי יהלום', 'בינה מלאכותית', 'סגסוגת קוונטית', 'ננו־בוטים', 'אנרגיה אפלה', 'אלגוריתם אינסופי'];
-const TIER_AT = [1, 10, 25, 50, 100, 150, 200];
+const TIER_AT = [1, 10, 25, 50, 75, 100, 150];
 const TIER_COST = [12, 60, 600, 9000, 2.5e5, 1e7, 5e8];
 export const UPGRADES = [];
 MACHINES.forEach((m, i) => TIER_AT.forEach((at, t) => UPGRADES.push({
@@ -162,16 +163,16 @@ MACHINES.forEach((m, i) => TIER_AT.forEach((at, t) => UPGRADES.push({
 [
   ['tap0', 'כפפות מגנטיות', 60, 2, 0], ['tap1', 'פטיש פלזמה', 1200, 2, 0], ['tap2', 'אצבע כוכבית', 2.5e4, 1, 0.01],
   ['tap3', 'מגע גרביטציוני', 6e5, 2, 0.01], ['tap4', 'אגרוף נייטרונים', 3e7, 1, 0.02], ['tap5', 'הקשת סופרנובה', 2e9, 3, 0.02],
-  ['tap6', 'יד הקוסמוס', 2e11, 1, 0.03], ['tap7', 'נגיעת אלוהים', 5e13, 5, 0.03], ['tap8', 'הקשה רב־ממדית', 1e17, 2, 0.05],
+  ['tap6', 'יד הקוסמוס', 2e11, 1, 0.03], ['tap7', 'נגיעת אלוהים', 5e13, 5, 0.03], ['tap8', 'הקשה רב־ממדית', 2e15, 2, 0.05],
 ].forEach(([id, name, cost, mult, pct]) => UPGRADES.push({
   id, kind: 'tap', cost, tapMult: mult, tapPct: pct, icon: '👆', name,
   desc: [mult > 1 ? `הקשה חזקה פי ${mult}` : '', pct ? `+${Math.round(pct * 100)}% מהייצור לשנייה לכל הקשה` : ''].filter(Boolean).join(' · '),
 }));
 [
   ['g0', 'שמן מנועים קוסמי', 4000, 1.5], ['g1', 'רשת תקשורת', 1.5e5, 1.5], ['g2', 'סוללות פוטון', 5e6, 1.5],
-  ['g3', 'מחשב על', 2e8, 2], ['g4', 'מפת כוכבים', 1e10, 1.5], ['g5', 'תאי דלק אפלים', 5e11, 2],
-  ['g6', 'תודעה קיבוצית', 3e13, 1.5], ['g7', 'מנהרת זמן', 2e15, 2], ['g8', 'קריסטל אם', 2e17, 2],
-  ['g9', 'חוקי טבע חדשים', 3e19, 2], ['g10', 'מנוע אינסוף', 5e21, 3], ['g11', 'כתר הגלקסיה', 1e24, 3],
+  ['g3', 'מחשב על', 2e8, 2], ['g4', 'מפת כוכבים', 1e10, 2], ['g5', 'תאי דלק אפלים', 5e11, 2],
+  ['g6', 'תודעה קיבוצית', 3e13, 1.5], ['g7', 'מנהרת זמן', 2e15, 2], ['g8', 'קריסטל אם', 1e15, 2],
+  ['g9', 'חוקי טבע חדשים', 5e15, 2], ['g10', 'מנוע אינסוף', 2e16, 3], ['g11', 'כתר הגלקסיה', 1e17, 3],
 ].forEach(([id, name, cost, mult]) => UPGRADES.push({ id, kind: 'global', cost, mult, icon: '✨', name, desc: `כל הייצור פי ${mult}` }));
 UPGRADES.push(
   { id: 'c0', kind: 'comet', cost: 2e5, icon: '☄️', name: 'זנב ארוך', dur: 1.5, desc: 'השפעות שביט נמשכות פי 1.5' },
@@ -182,6 +183,7 @@ export const UPGRADE_BY_ID = Object.fromEntries(UPGRADES.map(u => [u.id, u]));
 // ---- golden comet
 export const COMET_TTL = 12;                 // seconds a comet stays catchable
 export const COMET_MIN = 120, COMET_MAX = 300;
+export const STORM_CAP_SECS = 15;           // a tapstorm tap is worth at most 15 s of production
 export const BUFFS = {
   frenzy: { name: 'סערת ייצור', desc: 'ייצור פי 7', icon: '🔥', dur: 30, mult: 7, w: 40 },
   tapstorm: { name: 'אגרוף זהב', desc: 'הקשה פי 777', icon: '💥', dur: 10, mult: 777, w: 20 },
@@ -191,11 +193,11 @@ export const BUFFS = {
 
 // ---- stardust shop (permanent through supernova; NG+ resets it)
 export const SHOP = [
-  { id: 'startDrones', name: 'צי פתיחה', icon: '🛸', max: 5, base: 3, grow: 6, desc: 'כל גלקסיה מתחילה עם 10 רחפני כרייה נוספים' },
-  { id: 'autoTap', name: 'כורה אוטומטי', icon: '🤖', max: 10, base: 5, grow: 5, desc: 'הקשה אוטומטית אחת נוספת בשנייה' },
-  { id: 'offlineCap', name: 'מצברי לילה', icon: '🔋', max: 4, base: 25, grow: 12, desc: '+4 שעות לתקרת הייצור כשלא משחקים' },
-  { id: 'offlineRate', name: 'יעילות לילית', icon: '🌙', max: 5, base: 20, grow: 10, desc: '+10% לקצב הייצור כשלא משחקים' },
-  { id: 'cometFreq', name: 'מגנט שביטים', icon: '🧲', max: 5, base: 10, grow: 8, desc: 'שביטים מופיעים ב־10% יותר' },
+  { id: 'startDrones', name: 'צי פתיחה', icon: '🛸', max: 5, base: 3, grow: 1000, desc: 'כל גלקסיה מתחילה עם 10 רחפני כרייה נוספים' },
+  { id: 'autoTap', name: 'כורה אוטומטי', icon: '🤖', max: 10, base: 5, grow: 300, desc: 'הקשה אוטומטית אחת נוספת בשנייה' },
+  { id: 'offlineCap', name: 'מצברי לילה', icon: '🔋', max: 4, base: 25, grow: 1000, desc: '+4 שעות לתקרת הייצור כשלא משחקים' },
+  { id: 'offlineRate', name: 'יעילות לילית', icon: '🌙', max: 5, base: 20, grow: 1000, desc: '+10% לקצב הייצור כשלא משחקים' },
+  { id: 'cometFreq', name: 'מגנט שביטים', icon: '🧲', max: 5, base: 10, grow: 1000, desc: 'שביטים מופיעים ב־6% יותר' },
 ];
 export const SHOP_BY_ID = Object.fromEntries(SHOP.map(s => [s.id, s]));
 export const shopCost = (s, lvl) => Math.ceil(s.base * Math.pow(s.grow, lvl));
@@ -252,16 +254,16 @@ export const GATE = [
   { name: 'ליבת אנרגיה', galaxy: 4, cost: 1e22 },
   { name: 'מערך עדשות', galaxy: 5, cost: 5e23 },
   { name: 'מייצב חור תולעת', galaxy: 6, cost: 1.5e26 },
-  { name: 'טבעת הקוונטים', galaxy: 7, cost: 1e54 },
-  { name: 'מפתח הממדים', galaxy: 7, cost: 1e84 },
-  { name: 'הצתת השער', galaxy: 7, cost: 2e109 },
+  { name: 'טבעת הקוונטים', galaxy: 7, cost: 1e38 },
+  { name: 'מפתח הממדים', galaxy: 7, cost: 1e52 },
+  { name: 'הצתת השער', galaxy: 7, cost: 1e66 },
 ];
 
 // ---- NG+ challenges
 export const CHALLENGES = {
   notap: { name: 'בלי ידיים', desc: 'אי אפשר להקיש על האסטרואיד', icon: '🙌' },
-  three: { name: 'שלושה בלבד', desc: 'אפשר לקנות רק 3 סוגי מכונות', icon: '3️⃣' },
-  double: { name: 'מחיר כפול', desc: 'כל המכונות עולות פי 2', icon: '💸' },
+  three: { name: 'שלושה בלבד', desc: 'בכל גלקסיה אפשר לקנות רק 3 סוגי מכונות', icon: '3️⃣' },
+  double: { name: 'מחיר פי 10', desc: 'כל המכונות עולות פי 10', icon: '💸' },
 };
 
 // ---- achievements (+1% production each)
@@ -271,8 +273,8 @@ const FIRST_NAMES = ['הרחפן הראשון', 'קרן ראשונה', 'רובו
 MACHINES.forEach((m, i) => ach(`first_${m.id}`, m.icon, FIRST_NAMES[i], `לקנות ${m.name}`, (s) => s.machines[i] >= 1));
 [[10, 'צי קטן'], [50, 'צי בינוני'], [100, 'ארמדה'], [250, 'צי גלקטי'], [500, 'אימפריית מכונות']].forEach(([n, name]) =>
   ach(`fleet${n}`, '⚙️', name, `${n} מכונות בבת אחת`, (s) => s.machines.reduce((a, b) => a + b, 0) >= n));
-[[1e3, 'אלף גבישים', '💎'], [1e6, 'מיליונר חלל', '💰'], [1e9, 'מיליארדר כוכבים', '🏦'], [1e12, 'טריליון נצנוצים', '🌟'],
- [1e15, 'שליט החגורה', '👑'], [1e18, 'אוצר הגלקסיה', '🏆'], [1e21, 'עושר קוסמי', '🌌'], [1e24, 'יותר מכוכבים בשמיים', '♾️']]
+[[1e3, 'אלף גבישים', '💎'], [1e6, 'מיליונר חלל', '💰'], [1e12, 'טריליון נצנוצים', '🌟'], [1e18, 'שליט החגורה', '👑'],
+ [1e24, 'אוצר הגלקסיה', '🏆'], [1e36, 'עושר קוסמי', '🌌'], [1e50, 'יותר מכוכבים בשמיים', '♾️'], [1e66, 'כל אוצרות הקוסמוס', '💠']]
   .forEach(([n, name, icon]) => ach(`total${n.toExponential(0)}`, icon, name, `לכרות ${fmt(n)} גבישים בסך הכל`, (s) => s.stats.total.gte(n)));
 [[100, 'אצבע זריזה'], [1000, 'אצבע פלדה'], [5000, 'מכונת הקשות'], [20000, 'אגדת ההקשה']].forEach(([n, name]) =>
   ach(`taps${n}`, '👆', name, `${fmt(n)} הקשות`, (s) => s.stats.taps >= n));
@@ -282,7 +284,7 @@ MACHINES.forEach((m, i) => ach(`first_${m.id}`, m.icon, FIRST_NAMES[i], `לקנ�
   ach(`nova${n}`, '💥', name, `${n} סופרנובות`, (s) => s.stats.supernovas >= n));
 [[1, 'אבן פינה'], [5, 'חצי שער'], [10, 'השער נפתח']].forEach(([n, name]) =>
   ach(`gate${n}`, '🌀', name, `לבנות ${n} שלבים בשער`, (s) => s.gate >= n || s.stats.gateEver >= n));
-[[1e6, 'מפעל מזמזם'], [1e12, 'תעשייה גלקטית']].forEach(([n, name]) =>
+[[1e6, 'מפעל מזמזם'], [1e30, 'תעשייה גלקטית']].forEach(([n, name]) =>
   ach(`prod${n.toExponential(0)}`, '📈', name, `ייצור של ${fmt(n)} לשנייה`, (s) => s.stats.maxProd.gte(n)));
 [[10, 'משדרג'], [50, 'מהנדס ראשי']].forEach(([n, name]) =>
   ach(`ups${n}`, '🔧', name, `לקנות ${n} שדרוגים`, (s) => s.stats.upgrades >= n));
@@ -292,9 +294,12 @@ ach('offline', '😴', 'עובדים גם בלילה', 'לחזור למשחק ו
 ach('hundred', '💯', 'מאה מאותו סוג', '100 מכונות מאותו סוג', (s) => s.machines.some(c => c >= 100));
 ach('allbuffs', '🌈', 'אספן הכוחות', 'לקבל את כל ארבעת סוגי השביטים', (s) => Object.keys(BUFFS).every(b => s.stats.buffsSeen[b]));
 ach('endless', '♾️', 'מעבר לאופק', 'להגיע לגלקסיה ∞ 1', (s) => s.galaxy >= 8);
+[[10, 'נווט אינסופי'], [25, 'מעבר לכל מפה'], [50, 'אין סוף באופק']].forEach(([n, name]) =>
+  ach(`endless${n}`, '♾️', name, `להגיע לגלקסיה ∞ ${n}`, (s) => s.galaxy >= 7 + n));
 ach('ngplus', '🔁', 'מההתחלה, חזק יותר', 'להתחיל משחק חדש+', (s) => s.ng >= 1);
 ach('challenge', '🏅', 'אלוף האתגרים', 'לסיים משחק חדש+ עם אתגר', (s) => !!s.stats.challengeDone);
 export const ACHIEVEMENTS = A;
+export const ACH_BY_ID = Object.fromEntries(A.map(a => [a.id, a]));
 export const ACH_POWER = 0.01;
 
 // =====================================================================================================================
@@ -346,17 +351,46 @@ function migrate(o) {
     if (Array.isArray(o.machines) && o.machines.length < MACHINES.length) o.machines = [...o.machines, ...Array(MACHINES.length - o.machines.length).fill(0)];
     v = 1;
   }
+  // Everything below sanitizes: a corrupt / hand-edited / imported save must never throw, hang or poison the state.
+  const obj = (x) => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
+  const num = (x, def, lo = -Infinity, hi = Infinity) => { const n = +x; return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : def; };
+  const flags = (x) => Object.fromEntries(Object.entries(obj(x)).filter(([, v]) => v));
   const s = { ...base, ...o, v: SAVE_VERSION };
-  s.stats = { ...base.stats, ...(o.stats || {}) };
-  s.daily = { ...base.daily, ...(o.daily || {}) };
-  s.comet = { ...base.comet, ...(o.comet || {}) };
-  s.seen = { ...base.seen, ...(o.seen || {}) };
-  for (const k of DKEYS) s[k] = D.from(s[k]);
-  for (const k of DSTATS) s.stats[k] = D.from(s.stats[k]);
-  s.machines = MACHINES.map((_, i) => Math.max(0, Math.floor(+(s.machines?.[i]) || 0)));
-  s.buffs = (s.buffs || []).map(b => ({ ...b, ...(b.amount != null ? { amount: D.from(b.amount) } : {}) }));
-  s.galaxy = Math.max(1, s.galaxy | 0);
-  s.gate = Math.min(GATE.length, Math.max(0, s.gate | 0));
+  s.stats = { ...base.stats, ...obj(o.stats) };
+  s.daily = { ...base.daily, ...obj(o.daily) };
+  s.comet = { ...base.comet, ...obj(o.comet) };
+  s.seen = { ...base.seen, ...obj(o.seen) };
+  const safeD = (x) => { const v = D.from(x); return v.m > 0 && v.e < 1e14 ? v : v.m > 0 ? D.fromLog(1e14 - 1) : ZERO; };
+  for (const k of DKEYS) s[k] = safeD(s[k]);
+  for (const k of DSTATS) s.stats[k] = safeD(s.stats[k]);
+  s.rng = (+o.rng >>> 0) || 12345;
+  s.ng = Math.floor(num(o.ng, 0, 0, 1000));
+  s.challenge = CHALLENGES[o.challenge] ? o.challenge : null;
+  s.achievements = Object.fromEntries(Object.keys(flags(o.achievements)).filter(k => ACH_BY_ID[k]).map(k => [k, 1]));
+  s.upgrades = Object.fromEntries(Object.keys(flags(o.upgrades)).filter(k => UPGRADE_BY_ID[k]).map(k => [k, 1]));
+  s.shop = Object.fromEntries(SHOP.filter(it => o.shop && o.shop[it.id]).map(it => [it.id, Math.floor(num(o.shop[it.id], 0, 0, it.max))]));
+  s.seen = { m: Math.floor(num(s.seen.m, 1, 1, MACHINES.length)), u: flags(s.seen.u) };
+  s.stats.best = Object.fromEntries(Object.entries(obj(s.stats.best)).filter(([k, v]) => (k === 'normal' || CHALLENGES[k]) && Number.isFinite(+v) && v >= 0));
+  s.stats.buffsSeen = Object.fromEntries(Object.keys(flags(s.stats.buffsSeen)).filter(k => BUFFS[k]).map(k => [k, 1]));
+  for (const k of ['play', 'offline', 'run', 'runPlay', 'taps', 'autoTaps', 'supernovas', 'comets', 'cometsMissed', 'bought', 'upgrades', 'offlineReturns', 'gateEver', 'completions'])
+    s.stats[k] = num(s.stats[k], 0, 0, 1e15);
+  s.stats.maxGalaxy = Math.floor(num(s.stats.maxGalaxy, 1, 1, 1e6));
+  for (const k of ['completionTime', 'completionPlay']) s.stats[k] = s.stats[k] == null ? null : num(s.stats[k], null, 0, 1e15);
+  s.daily = { last: s.daily.last == null ? null : num(s.daily.last, null) == null ? null : Math.floor(+s.daily.last),
+    streak: Math.floor(num(s.daily.streak, 0, 0, 1e6)), best: Math.floor(num(s.daily.best, 0, 0, 1e6)) };
+  s.comet = { next: num(s.comet.next, 90, 0, 3600), active: num(s.comet.active, 0, 0, COMET_TTL) };
+  s.machines = MACHINES.map((_, i) => Math.floor(num(Array.isArray(s.machines) ? s.machines[i] : 0, 0, 0, 1e6)));
+  s.threeSet = (Array.isArray(o.threeSet) ? o.threeSet : []).map(x => x | 0).filter((x, i, a) => x >= 0 && x < MACHINES.length && a.indexOf(x) === i).slice(0, 3);
+  s.buffs = (Array.isArray(o.buffs) ? o.buffs : []).filter(b => b && typeof b === 'object' && BUFFS[b.type] && Number.isFinite(+b.t) && b.t > 0)
+    .map(b => {
+      const B = BUFFS[b.type], dur = num(b.dur, B.dur, 0.1, 3600), out = { type: b.type, dur, t: Math.min(+b.t, dur) };
+      if (b.type === 'rain') { out.amount = safeD(b.amount); out.rate = 1 / dur; } else out.mult = B.mult;
+      return out;
+    }).filter(b => b.type !== 'bundle');
+  s.galaxy = Math.floor(num(o.galaxy, 1, 1, 1e6));
+  s.gate = Math.floor(num(o.gate, 0, 0, GATE.length));
+  s.completed = !!o.completed; s.endless = !!o.endless && s.completed;
+  s.supernovas = Math.floor(num(o.supernovas, 0, 0, 1e9));
   return s;
 }
 
@@ -382,9 +416,10 @@ export function createGame(save, opts = {}) {
   const achCount = () => Object.keys(s.achievements).length;
   // Deeper galaxies are pricier: machine & upgrade prices scale with the stardust bonus ^ COST_BETA, so stardust
   // always helps (net ×bonus^(1-β)) but a galaxy never collapses into a 1-minute replay.
-  const scaleLog = () => COST_BETA * s.stardustEarned.mul(SD_POWER).add(1).log10();
+  // Endless galaxy ∞N also multiplies prices by ENDLESS_MULT^N, so its ×3^N production does not make the loop run away.
+  const scaleLog = () => { const g = gx(); return COST_BETA * s.stardustEarned.mul(SD_POWER).add(1).log10() + (g.endless ? g.endlessN * Math.log10(ENDLESS_MULT) : 0); };
   const costScale = () => D.fromLog(scaleLog());
-  function costMod() { let m = 1; if (bonus() === 'bargain') m *= 0.75; if (s.challenge === 'double') m *= 2; return m; }
+  function costMod() { let m = 1; if (bonus() === 'bargain') m *= 0.75; if (s.challenge === 'double') m *= 10; return m; }
   function machineMultNum(i, count, ups) {
     let m = milestoneMult(count, bonus() === 'resonance' ? 1.5 : 1);
     for (let t = 0; t < TIER_AT.length; t++) if (ups[`m${i}_${t}`]) m *= UPGRADE_BY_ID[`m${i}_${t}`].mult;
@@ -422,10 +457,14 @@ export function createGame(save, opts = {}) {
     if (bonus() === 'goldenHand') { mult *= 5; pct += 0.03; }
     return { mult, pct };
   }
-  function tapValue(ups = s.upgrades, prodPS = null) {
+  // storm = false → the value without the tapstorm buff (auto-taps / offline never get the storm).
+  // A storm tap is ×777 but at most 15 s of base production (or the plain tap, if that is already bigger).
+  function tapValue(ups = s.upgrades, prodPS = null, storm = true) {
     const { mult, pct } = tapParts(ups);
     const pp = prodPS ?? prod();
-    return globalMult(s.machines, ups).mul(mult).add(pp.mul(pct)).mul(buffMult('tapstorm'));
+    const v = globalMult(s.machines, ups).mul(mult).add(pp.mul(pct));
+    const st = storm ? buffMult('tapstorm') : 1;
+    return st > 1 ? v.mul(st).min(prodBase().mul(STORM_CAP_SECS).max(v)) : v;
   }
 
   // ---- costs
@@ -441,7 +480,7 @@ export function createGame(save, opts = {}) {
     if (!machineAllowed(i)) return 0;
     const r = MACHINES[i].growth, c0 = cost(i);
     if (money.lt(c0)) return 0;
-    let n = Math.floor(money.mul(r - 1).div(c0).add(1).log10() / Math.log10(r));
+    let n = Math.min(1e5, Math.floor(money.mul(r - 1).div(c0).add(1).log10() / Math.log10(r)));
     while (n > 0 && cost(i, n).gt(money)) n--;      // guard float error
     return Math.max(0, n);
   }
@@ -488,7 +527,7 @@ export function createGame(save, opts = {}) {
   // ---- comets / buffs
   function scheduleComet() {
     let t = COMET_MIN + (COMET_MAX - COMET_MIN) * rand(s);
-    t *= 1 - 0.1 * (s.shop.cometFreq || 0);
+    t *= 1 - 0.06 * (s.shop.cometFreq || 0);
     if (s.upgrades.c1) t *= 0.75;
     if (bonus() === 'comets') t *= 0.5;
     s.comet.next = t; s.comet.active = 0;
@@ -530,7 +569,7 @@ export function createGame(save, opts = {}) {
     earn(base.mul(dt - fr).add(base.mul(fm * fr)));
     // auto tap
     const at = s.challenge === 'notap' ? 0 : (s.shop.autoTap || 0);
-    if (at) { earn(tapValue().mul(at * dt)); s.stats.autoTaps += at * dt; }
+    if (at) { earn(tapValue(s.upgrades, null, false).mul(at * dt)); s.stats.autoTaps += at * dt; }
     // rain
     for (const b of s.buffs) if (b.type === 'rain') earn(b.amount.mul(Math.min(dt, b.t) / b.dur));
     // buffs expire
@@ -580,7 +619,7 @@ export function createGame(save, opts = {}) {
     s.stats.bought += n;
     dirty();
     emit('buy', { id: MACHINES[i].id, index: i, n, count: s.machines[i] });
-    for (const [at, x] of milestoneList(s.machines[i])) if (before < at && s.machines[i] >= at) emit('milestone', { id: MACHINES[i].id, index: i, count: at, mult: x });
+    for (let m = nextMilestone(before), k = 0; m.count <= s.machines[i] && k < 20; m = nextMilestone(m.count), k++) emit('milestone', { id: MACHINES[i].id, index: i, count: m.count, mult: m.mult });
     checkUnlocks(); checkAchievements();
     return n;
   }
@@ -618,7 +657,7 @@ export function createGame(save, opts = {}) {
     s.crystals = ZERO; s.galaxyLifetime = ZERO;
     s.machines = MACHINES.map(() => 0);
     s.machines[0] = 10 * (s.shop.startDrones || 0);
-    if (s.challenge === 'three' && s.machines[0] && !s.threeSet.includes(0)) s.threeSet.push(0);
+    s.threeSet = [];             // 'three' challenge: a fresh choice of 3 types every galaxy (start drones don't count)
     s.upgrades = {}; s.buffs = [];
     s.seen = { m: 1, u: {} };
     dirty();
@@ -666,6 +705,7 @@ export function createGame(save, opts = {}) {
     if (s.stardust.lt(c)) return false;
     s.stardust = s.stardust.sub(c);
     s.shop[id] = lvl + 1;
+    if (id === 'startDrones' && s.machines[0] < 10 * (lvl + 1)) { s.machines[0] = 10 * (lvl + 1); dirty(); checkUnlocks(); }
     emit('shop', { id, level: lvl + 1 });
     return true;
   }
@@ -675,7 +715,7 @@ export function createGame(save, opts = {}) {
     seconds = Math.max(0, +seconds || 0);
     const eff = Math.min(seconds, offlineCap());
     const at = s.challenge === 'notap' ? 0 : (s.shop.autoTap || 0);
-    const rate = prodBase().add(at ? tapValue(s.upgrades, prodBase()).mul(at) : ZERO);
+    const rate = prodBase().add(at ? tapValue(s.upgrades, prodBase(), false).mul(at) : ZERO);
     const gain = rate.mul(eff * offlineRate());
     earn(gain);
     s.stats.offline += seconds; s.stats.run += seconds;
@@ -738,7 +778,7 @@ export function createGame(save, opts = {}) {
     if (kind === 'upgrade') return calcProd(s.machines, { ...s.upgrades, [id]: 1 }).base;
     return prodBase();
   }
-  function tapIf(id) { return tapValue({ ...s.upgrades, [id]: 1 }, prodBase()).div(buffMult('tapstorm')); }
+  function tapIf(id) { return tapValue({ ...s.upgrades, [id]: 1 }, prodBase(), false); }
   function upgradeList() {
     return UPGRADES.filter(u => !s.upgrades[u.id] && upgradeVisible(u))
       .map(u => { const c = upgradeCost(u.id); return { ...u, cost: c, canBuy: s.crystals.gte(c) }; })

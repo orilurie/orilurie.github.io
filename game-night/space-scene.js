@@ -129,8 +129,8 @@ export async function createScene(container, opts = {}) {
       hudB = clamp(hr.bottom - cr.top, 0, h * 0.4);
     }
     const avail = h - hudB;
-    const D = Math.max(80, Math.min(w * 0.46, avail * 0.6, 440));
-    Object.assign(L, { w, h, hudB, D, R: D / 2, cx: w / 2, cy: hudB + avail * 0.53, k: clamp(300 / D, 1.12, 1.5), sx: clamp((w / 2) / D, 1, 1.7) });
+    const D = Math.max(80, Math.min(w * 0.62, avail * 0.55, 520));
+    Object.assign(L, { w, h, hudB, D, R: D / 2, cx: w / 2, cy: hudB + avail * 0.52, k: clamp(300 / D, 1.12, 1.5), sx: clamp((w / 2) / D, 1, 1.7) });
   }
   layout();
 
@@ -294,7 +294,8 @@ export async function createScene(container, opts = {}) {
     halo.tint = acc; backGlow.tint = lerpColor(a.nebula, b.nebula, k);
     crys.tint = lerpColor(a.crystal, b.crystal, k);
     crysGlow.tint = lerpColor(lerpColor(a.accent, 0x7f9cff, 0.5), lerpColor(b.accent, 0x7f9cff, 0.5), k);
-    gateTint(acc);
+    // the portal takes a deeper mix of accent + nebula (galaxy 7's accent is nearly white and read as a flat white disc)
+    gateTint(acc, lerpColor(acc, lerpColor(a.nebula, b.nebula, k), 0.55));
   }
 
   // ---------------------------------------------------------------- machines
@@ -322,6 +323,7 @@ export async function createScene(container, opts = {}) {
     return [clamp(x, sz * 0.42, L.w - sz * 0.42), clamp(y, L.hudB + sz * 0.3, L.h - sz * 0.42)];
   }
 
+  const fitX = (r, sz) => Math.max(L.R * 0.9, Math.min(r, L.w / 2 - sz * 0.5 - 6));
   function makeAura(size) { const a = addSpr('glow', 0xffd36b); a.scale.set(size * 1.9 / 130); a.alpha = 0; return a; }
 
   function makeView(ti, idx) {
@@ -359,7 +361,7 @@ export async function createScene(container, opts = {}) {
       v.cycle = rnd(0, 3);
       v.update = (dt, t) => {
         const a = LASER_ANG[idx % LASER_ANG.length], r = 0.7 * L.D;
-        const x = L.cx + Math.cos(a) * r * Math.min(L.sx, 1.15), y = L.cy + Math.sin(a) * r * 0.92 + Math.sin(t * 1.6 + idx) * 4;
+        const x = L.cx + Math.cos(a) * fitX(r * Math.min(L.sx, 1.15), size()), y = L.cy + Math.sin(a) * r * 0.92 + Math.sin(t * 1.6 + idx) * 4;
         v.root.position.set(x, y);
         const dx = L.cx - x, dy = L.cy - y, th = Math.atan2(dy, dx), dist = Math.hypot(dx, dy);
         v.root.rotation = th + Math.PI / 2;
@@ -419,7 +421,7 @@ export async function createScene(container, opts = {}) {
       v.state = 'wait'; v.st = idx * 1.3 + rnd(0.2, 1.2); v.prev = null;
       const route = () => {
         const parkA = [150, 30, 205, 335][idx % 4] * Math.PI / 180, pr = 0.95 * L.D;
-        const P1 = [L.cx + Math.cos(parkA) * pr * Math.min(L.sx, 1.2), clamp(L.cy + Math.sin(parkA) * pr * 0.75, L.hudB + 40, L.h - 30)];
+        const P1 = [L.cx + Math.cos(parkA) * fitX(pr * Math.min(L.sx, 1.2), size()), clamp(L.cy + Math.sin(parkA) * pr * 0.75, L.hudB + 40, L.h - 30)];
         const fromLeft = Math.cos(parkA) < 0;
         const off = size() * 1.2;
         const P0 = [fromLeft ? -off : L.w + off, P1[1] + rnd(-0.6, 0.6) * L.D];
@@ -465,7 +467,7 @@ export async function createScene(container, opts = {}) {
       const blink2 = addSpr('dot', 0x66ff99); blink2.scale.set(0.2); v.root.addChild(blink2);
       v.update = (dt, t) => {
         const N = Math.max(1, byType[ti].length), ang = (idx / N) * TAU + t * 0.16 + 0.8;
-        const rx = 1.0 * L.D * Math.min(L.sx, 1.25), ry = 0.36 * L.D, tilt = -0.22;
+        const rx = fitX(1.0 * L.D * Math.min(L.sx, 1.25), size()), ry = 0.36 * L.D, tilt = -0.22;
         const ex = Math.cos(ang) * rx, ey = Math.sin(ang) * ry;
         const x = L.cx + ex * Math.cos(tilt) - ey * Math.sin(tilt), y = L.cy + ex * Math.sin(tilt) + ey * Math.cos(tilt);
         const depth = Math.sin(ang);
@@ -566,8 +568,9 @@ export async function createScene(container, opts = {}) {
   const buyQueue = [];
   function buyFx(id) { const ti = MDEF.findIndex((m) => m.id === id); if (ti >= 0) buyQueue.push(ti); }
   function processBuys() {
-    while (buyQueue.length) {
-      const ti = buyQueue.shift(), list = byType[ti];
+    const once = [...new Set(buyQueue)]; buyQueue.length = 0;     // at most one fx per type per frame
+    for (const ti of once) {
+      const list = byType[ti];
       if (!list.length) continue;
       const fresh = list.find((v) => v.born);
       const v = fresh || list[(Math.random() * list.length) | 0];
@@ -645,7 +648,7 @@ export async function createScene(container, opts = {}) {
     let t = textPool.pop();
     if (!t) {
       t = new Text('', { fontFamily: 'Rubik, system-ui, Arial, sans-serif', fontWeight: '900', fontSize: 26, fill: ['#ffffff', '#ffe6a0'], fillGradientStops: [0.35, 1],
-        stroke: '#1a0b3a', strokeThickness: 5, dropShadow: true, dropShadowColor: '#000000', dropShadowAlpha: 0.5, dropShadowBlur: 6, dropShadowDistance: 2, lineJoin: 'round', padding: 8 });
+        stroke: '#1a0b2a', strokeThickness: 5, dropShadow: true, dropShadowColor: '#000000', dropShadowAlpha: 0.5, dropShadowBlur: 6, dropShadowDistance: 2, lineJoin: 'round', padding: 8 });
       t.anchor.set(0.5);
     }
     texts.addChild(t); t.visible = true;
@@ -676,8 +679,10 @@ export async function createScene(container, opts = {}) {
   function floatText(x, y, str, opt = {}) {
     if (liveTexts.length > 14) { const o = liveTexts.shift(); o.t.visible = false; texts.removeChild(o.t); textPool.push(o.t); }
     const t = getText();
-    t.text = str;
-    t.style.fontSize = Math.round(opt.size || clamp(L.D * 0.12, 20, 36));
+    // the canvas draws LTR: put the Hebrew suffix on the left and the number on the right, like the HUD ("אלף +2.41")
+    const m = /^([+\-]?[\d.,e+]+)\s+(.+)$/.exec(str);
+    t.text = m ? `${m[2]} ${m[1]}` : str;
+    t.style.fontSize = Math.round(opt.size || (opt.big ? 40 : 32));
     const o = { t, x: x + rnd(-22, 22), y: y - 12, age: 0, life: opt.life || 0.95 };
     liveTexts.push(o);
   }
@@ -685,7 +690,8 @@ export async function createScene(container, opts = {}) {
     for (let i = liveTexts.length - 1; i >= 0; i--) {
       const o = liveTexts[i]; o.age += dt; const k = o.age / o.life;
       if (k >= 1) { o.t.visible = false; texts.removeChild(o.t); textPool.push(o.t); liveTexts.splice(i, 1); continue; }
-      const pop = k < 0.15 ? E.outBack(k / 0.15) * 1.15 : lerp(1.15, 0.9, (k - 0.15) / 0.85);
+      const tt = o.age;      // 0.6 → 1.25 → 1 over the first 0.18 s, then a slow shrink
+      const pop = tt < 0.09 ? lerp(0.6, 1.25, E.outCubic(tt / 0.09)) : tt < 0.18 ? lerp(1.25, 1, (tt - 0.09) / 0.09) : lerp(1, 0.9, (k - 0.18) / 0.82);
       o.t.scale.set(pop); o.t.position.set(o.x, o.y - E.outCubic(k) * 80); o.t.alpha = k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4;
     }
   }
@@ -698,6 +704,7 @@ export async function createScene(container, opts = {}) {
     let tx = L.w / 2, ty = 40;
     try { if (toEl) { const r = toEl.getBoundingClientRect(); tx = r.left + r.width / 2 - cr.left; ty = r.top + r.height / 2 - cr.top; } } catch {}
     n = clamp(n | 0 || 1, 1, 14);
+    n = Math.min(n, Math.max(0, 12 + (n > 3 ? n : 0) - flyers.length));     // cap ~12 in flight (bigger bursts may add theirs)
     for (let i = 0; i < n; i++) {
       const sp = spr(i % 4 === 3 ? 'crystal_pink' : 'crystal'); sp.tint = pal.crystal === 0xffffff ? 0xffffff : lerpColor(0xffffff, pal.crystal, 0.5);
       const gl = addSpr('glow', pal.accent); gl.alpha = 0.7;
@@ -707,7 +714,7 @@ export async function createScene(container, opts = {}) {
       const mx = (x0 + tx) / 2, my = (y0 + ty) / 2;
       const ddx = tx - x0, ddy = ty - y0, dl = Math.hypot(ddx, ddy) || 1;
       const c = [mx - (ddy / dl) * side, my + (ddx / dl) * side + 30];
-      flyers.push({ sp, gl, x0, y0, c, tx, ty, age: -i * Math.min(0.04, 0.22 / n), dur: rnd(0.5, 0.58), sz: clamp(L.D * 0.11, 22, 34), rot: rnd(-1, 1), pop: rnd(60, 120) });
+      flyers.push({ sp, gl, x0, y0, c, tx, ty, age: -i * Math.min(0.06, 0.22 / n), dur: rnd(0.5, 0.58), sz: clamp(L.D * 0.11, 24, 34), rot: rnd(-1, 1), pop: rnd(60, 120), el: toEl });
     }
   }
   function updFlyers(dt) {
@@ -718,6 +725,7 @@ export async function createScene(container, opts = {}) {
       const k = Math.min(1, f.age / f.dur);
       if (k >= 1) {
         spawn({ tex: 'star', add: true, tint: 0xffffff, layer: topAdd, x: f.tx, y: f.ty, s0: f.sz * 1.6, s1: f.sz * 0.3, a0: 1, a1: 0, life: 0.25, vr: 4, must: true });
+        if (f.el && f.el.animate) try { f.el.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.15)' }, { transform: 'scale(1)' }], { duration: 160 }); } catch {}
         f.sp.destroy(); f.gl.destroy(); flyers.splice(i, 1); continue;
       }
       const e = E.inCubic(k) * 0.85 + k * 0.15;
@@ -733,23 +741,24 @@ export async function createScene(container, opts = {}) {
   let cometObj = null;
   function comet(onCatch) {
     if (cometObj) removeComet();
-    const size = clamp(L.D * 0.32, 56, 110);
+    const size = clamp(L.D * 0.4, 72, 120);
     const c = new Container();
     const glow = addSpr('glow', 0xffd36b), tail = addSpr(A.COMET.tail, A.COMET.tailTint), tail2 = addSpr(A.COMET.tail, 0xffffff), head = spr(A.COMET.head);
+    const ring = addSpr('light_ring', 0xffe08a);
     tail.anchor.set(1, 0.5); tail2.anchor.set(1, 0.5);
-    c.addChild(tail, tail2, glow, head);
+    c.addChild(tail, tail2, glow, ring, head);
     sizeTo(head, size); glow.scale.set(size * 2.6 / 130);
     cometC.addChild(c);
     const ltr = Math.random() < 0.5;
     const y0 = L.hudB + (L.h - L.hudB) * rnd(0.08, 0.3), y1 = L.hudB + (L.h - L.hudB) * rnd(0.15, 0.45);
-    cometObj = { c, head, tail, tail2, glow, size, onCatch, age: 0, dur: 11, ltr, y0, y1, x: -999, y: -999, caught: false, px: null, py: null };
+    cometObj = { c, head, tail, tail2, glow, ring, size, onCatch, age: 0, dur: 11, ltr, y0, y1, x: -999, y: -999, caught: false, px: null, py: null };
   }
   function updComet(dt, t) {
     const o = cometObj; if (!o) return;
     o.age += dt;
     const k = o.age / o.dur;
     if (k >= 1) { removeComet(); return; }
-    const x0 = o.ltr ? -o.size * 2 : L.w + o.size * 2, x1 = o.ltr ? L.w + o.size * 2 : -o.size * 2;
+    const x0 = o.ltr ? -o.size : L.w + o.size, x1 = o.ltr ? L.w + o.size : -o.size;
     const x = lerp(x0, x1, k), y = lerp(o.y0, o.y1, k) + Math.sin(k * Math.PI * 2) * L.D * 0.12;
     const vx = o.px === null ? 1 : x - o.px, vy = o.py === null ? 0 : y - o.py;
     o.px = x; o.py = y; o.x = x; o.y = y;
@@ -760,6 +769,7 @@ export async function createScene(container, opts = {}) {
       tl.rotation = ang; tl.scale.set(o.size * 4.5 * w / 384 * (0.9 + 0.1 * Math.sin(t * 20)), o.size * 0.9 * w / 96); tl.alpha = a;
     }
     o.glow.alpha = 0.7 + 0.3 * Math.sin(t * 8);
+    const rp = (t * 1.4) % 1; o.ring.scale.set(o.size * (1.1 + rp * 1.2) / 130); o.ring.alpha = 0.9 * (1 - rp);
     if (Math.random() < 30 * dt * mul()) {
       spawn({ tex: Math.random() < 0.5 ? 'spark' : 'twinkle', add: true, tint: Math.random() < 0.7 ? 0xffd36b : 0xffffff, layer: fxFrontAdd,
         x: x - Math.cos(ang) * o.size * 0.3 + rnd(-8, 8), y: y - Math.sin(ang) * o.size * 0.3 + rnd(-8, 8), vx: -Math.cos(ang) * 30 + rnd(-20, 20), vy: -Math.sin(ang) * 30 + rnd(-20, 20),
@@ -846,7 +856,11 @@ export async function createScene(container, opts = {}) {
   gate.portal.scale.set(A.GATE.portalScale); gate.portal.alpha = 0; gate.portal2.alpha = 0; gate.portal2.scale.set(A.GATE.portalScale * 384 / 258 * 0.9);
   const portalGlow = addSpr('glow'); portalGlow.alpha = 0; portalGlow.scale.set(700 / 130);
   const tunnel = addSpr('glow', 0x000000); tunnel.blendMode = BLEND_MODES.NORMAL; tunnel.alpha = 0;
-  gateC.addChild(portalGlow, gate.portal, tunnel, gate.portal2, gate.ghost);
+  // the portal is a tinted translucent swirl (normal blend), a counter-rotating add swirl and a dark core for depth
+  gate.portal.blendMode = BLEND_MODES.NORMAL;
+  const portal3 = addSpr('swirl2'); portal3.alpha = 0;
+  const pcore = addSpr('glow', 0x000000); pcore.blendMode = BLEND_MODES.NORMAL; pcore.alpha = 0;
+  gateC.addChild(portalGlow, gate.portal, portal3, pcore, tunnel, gate.portal2, gate.ghost);
   const segLayer = new Container(), nodeLayer = new Container(); gateC.addChild(segLayer, nodeLayer);
   const RR = A.GATE.ringRadius, rad = (d) => (d * Math.PI) / 180;
   const ringPt = (deg, r = RR) => [Math.sin(rad(deg)) * r, -Math.cos(rad(deg)) * r];
@@ -858,7 +872,7 @@ export async function createScene(container, opts = {}) {
   }
   for (let i = 0; i < 2; i++) { const sc = spr(A.GATE.scaffold, 0.5, 0.7); sc.scale.set(0.75); sc.visible = false; const lt = addSpr('dot', 0xffcc44); lt.position.set(0, -70); lt.scale.set(0.5); sc.addChild(lt); sc.light = lt; nodeLayer.addChild(sc); gate.scaf.push(sc); }
   for (let i = 0; i < 2; i++) { const e = addSpr('glow'); e.scale.set(0.5); e.visible = false; gateC.addChild(e); gate.energy.push(e); }
-  function gateTint(acc) { gate.ghost.tint = acc; gate.portal.tint = acc; gate.portal2.tint = acc; portalGlow.tint = acc; for (const e of gate.energy) e.tint = acc; }
+  function gateTint(acc, pt = acc) { gate.ghost.tint = acc; gate.portal.tint = pt; gate.portal2.tint = pt; portal3.tint = acc; portalGlow.tint = pt; for (const e of gate.energy) e.tint = acc; }
   function gateStage(n) {
     n = clamp(n | 0, 0, 10);
     const prev = gate.n; gate.n = n;
@@ -872,7 +886,7 @@ export async function createScene(container, opts = {}) {
     }
     gate.ghost.alpha = n >= 10 ? 0 : 0.16 + n * 0.012;
     const boot = now < 0.6;
-    if (n === 10 && prev !== 10) { if (prev >= 0 && !boot) tween(1.6, (k) => { gate.portalOn = k; }); else gate.portalOn = 1; }
+    if (n === 10 && prev !== 10) { if (prev >= 0 && !boot) tween(1.2, (k) => { gate.portalOn = k; }); else tween(1.2, (k) => { gate.portalOn = k; }); }
     if (n < 10) gate.portalOn = 0;
     if (prev >= 0 && n === prev + 1 && !boot) buildFx(n - 1);
   }
@@ -901,8 +915,10 @@ export async function createScene(container, opts = {}) {
   function updGate(dt, t) {
     const n = gate.n;
     const po = gate.portalOn * (1 + endBoost * 0.8);
-    gate.portal.alpha = Math.min(0.85, po * (0.75 + 0.15 * Math.sin(t * 2))); gate.portal.rotation = t * (0.4 + endBoost * 3);
-    gate.portal2.alpha = Math.min(0.6, po * 0.5);
+    gate.portal.alpha = Math.min(0.55, po * (0.5 + 0.05 * Math.sin(t * 2))); gate.portal.rotation = t * (0.4 + endBoost * 3);
+    gate.portal2.alpha = Math.min(0.45, po * 0.35);
+    portal3.alpha = Math.min(0.35, po * 0.35); portal3.rotation = -t * (0.55 + endBoost * 3.5);
+    pcore.alpha = Math.min(0.8, po * 0.8);
     tunnel.alpha = Math.min(0.92, endBoost) * (endBoost > 1.6 ? Math.max(0, 1 - (endBoost - 1.6) * 1.2) : 1);
     tunnel.scale.set((A.GATE.ringRadius * 1.7 / 130) * (0.9 + 0.05 * Math.sin(t * 3)));
     if (endBoost > 0.3 && Math.random() < 0.9) {
@@ -913,6 +929,8 @@ export async function createScene(container, opts = {}) {
     portalGlow.alpha = Math.min(0.4, po * 0.35);
     const ps = A.GATE.portalScale * (1 + endBoost * 0.18);
     gate.portal.scale.set(ps); gate.portal2.scale.set(ps * 384 / 258 * 0.9);
+    portal3.scale.set(ps * 384 / 258 * 0.8);
+    pcore.scale.set(RR * 0.45 * 2 * (1 + endBoost * 0.2) / 130);
     // energy pulses running along the built arc
     for (let i = 0; i < 2; i++) {
       const e = gate.energy[i];
@@ -1037,7 +1055,7 @@ export async function createScene(container, opts = {}) {
     rockInner.rotation = Math.sin(now * 0.25) * 0.05;
     cracks[0].alpha = clamp((heat - 5) / 4, 0, 1); cracks[1].alpha = clamp((heat - 12) / 5, 0, 1); cracks[2].alpha = clamp((heat - 22) / 6, 0, 1);
     glowKick = Math.max(0, glowKick - dt * 4);
-    crysGlow.alpha = clamp(0.35 + 0.25 * Math.sin(now * 2.2) + glowKick * 0.4 + heat * 0.008 + novaCharge, 0, 1);
+    crysGlow.alpha = clamp(0.22 + 0.12 * Math.sin(now * 2.2) + glowKick * 0.25 + heat * 0.005 + novaCharge, 0, 0.45 + novaCharge);
     halo.alpha = clamp(0.42 + 0.1 * Math.sin(now * 1.3) + novaCharge * 0.6 + glowKick * 0.15, 0, 1);
     halo.scale.set(base * (1.12 + novaCharge * 0.25 + 0.02 * Math.sin(now * 1.3)));
     rockFlash.alpha = Math.max(glowKick * 0.12, novaCharge * novaCharge * 0.9);
@@ -1057,7 +1075,8 @@ export async function createScene(container, opts = {}) {
         if (v.land >= 1) v.land = undefined;
       }
       v.glowBoost = Math.max(0, (v.glowBoost || 0) - dt * 0.8);
-      v.aura.alpha = [0, 0.12, 0.22, 0.32][v.tier || 0] * (v.surface ? 0.6 : 1) * (0.8 + 0.2 * Math.sin(now * 2 + v.idx)) + v.glowBoost * (v.surface ? 0.4 : 0.7);
+      const au = [0, 0.12, 0.22, 0.32][v.tier || 0] * (0.8 + 0.2 * Math.sin(now * 2 + v.idx)) + v.glowBoost * (v.surface ? 0.4 : 0.7);
+      v.aura.alpha = v.surface ? Math.min(0.18, au * 0.6) : au;   // surface auras overlap the rock: keep it from washing out
     }
     if (bonusView && !ended) bonusView.update(dt, now);
 
@@ -1082,7 +1101,11 @@ export async function createScene(container, opts = {}) {
   gateStage(0);
   applyLayout();
 
-  function resize() { layout(); applyLayout(); }
+  function resize() {
+    const res = Math.min(window.devicePixelRatio || 1, lowQ() ? 1 : 2);     // browser zoom / another monitor
+    if (app.renderer.resolution !== res) { app.renderer.resolution = res; if (app.renderer.events) app.renderer.events.resolution = res; }
+    layout(); applyLayout();
+  }
   function setQuality(q) {
     quality = q === 'low' ? 'low' : 'high';
     const res = Math.min(window.devicePixelRatio || 1, lowQ() ? 1 : 2);
