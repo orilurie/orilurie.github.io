@@ -1,10 +1,10 @@
 // "תחנת החלל" – shell: HUD, panels, popups, save/load, offline, daily gift, settings, ending screens [SHELL]
 // Logic lives in space-econ.js (pure), rendering in space-scene.js (PixiJS). This file wires them to the HTML UI.
 // Works without the scene too (CSS fallback asteroid + HTML comet), so the game is playable even if WebGL fails.
-import * as E from './space-econ.js?v=58';
-import * as A from './space/manifest.js?v=58';
+import * as E from './space-econ.js?v=59';
+import * as A from './space/manifest.js?v=59';
 
-export const VERSION = 58;
+export const VERSION = 59;
 const params = new URLSearchParams(location.search);
 const debugOn = params.get('debug') === '1';
 
@@ -475,7 +475,35 @@ function renderView(id, force) {
   if (fn) fn(v, force || !rendered[id]);
   rendered[id] = true;
 }
-const AMOUNTS = [1, 10, 100, 'max'];
+const AMOUNTS = [1, 10, 100, 'next', 'max'];
+const AMT_LABEL = { next: '✨הבא', max: 'מקס׳' };
+const dynAmt = () => SET.amount === 'max' || SET.amount === 'next';
+// 'max' = as many as you can afford; 'next' = up to the next ×bonus, or as many as you can afford if fewer
+function wantAmount(info) {
+  if (SET.amount === 'max') return Math.max(1, info.maxBuy);
+  if (SET.amount === 'next') return Math.max(1, Math.min(info.maxBuy, info.next.count - info.count));
+  return SET.amount;
+}
+// Keep the machine list still while the player reads or taps: dynamic amounts only refresh
+// when the finger is up, nothing scrolled lately, and at most every 1.5 s (or right after this machine's count changes).
+let panelBusy = false, quietUntil = 0;
+{
+  const p = document.getElementById('panel');
+  if (p) {
+    p.addEventListener('pointerdown', () => { panelBusy = true; }, true);
+    for (const ev of ['pointerup', 'pointercancel']) p.addEventListener(ev, () => { panelBusy = false; quietUntil = now() + 900; }, true);
+    p.addEventListener('scroll', () => { quietUntil = now() + 1200; }, true);
+    p.addEventListener('wheel', () => { quietUntil = now() + 1200; }, { passive: true, capture: true });
+  }
+}
+function rowAmount(row, info) {
+  const t = now(), want = wantAmount(info);
+  const fresh = row._amt == null || row._cnt !== info.count || row._mode !== SET.amount;
+  if (fresh || (!panelBusy && t > quietUntil && t - (row._t || 0) > 1500 && want !== row._amt)) {
+    row._amt = want; row._cnt = info.count; row._mode = SET.amount; row._t = t;
+  }
+  return row._amt;
+}
 let mKey = '';
 const prevMilestone = (c) => c >= 300 ? Math.floor(c / 100) * 100 : ([...E.MILESTONES].reverse().find(([x]) => x <= c)?.[0] || 0);
 // hold-to-repeat buttons
@@ -500,13 +528,13 @@ const VIEWS = {
     const key = `${showN}|${s.seen.m}|${s.challenge}|${s.threeSet.join(',')}`;
     if (force || key !== mKey) {
       mKey = key;
-      v.innerHTML = `<div class="v-head"><h2>מכונות</h2><div class="seg" id="amt">${AMOUNTS.map(a => `<button data-a="${a}">${a === 'max' ? 'מקס׳' : '×' + a}</button>`).join('')}</div></div>
+      v.innerHTML = `<div class="v-head"><h2>מכונות</h2><div class="seg" id="amt">${AMOUNTS.map(a => `<button data-a="${a}">${AMT_LABEL[a] || '×' + a}</button>`).join('')}</div></div>
         ${MACHINES.slice(0, showN).map((m, i) => `<div class="mrow card" data-i="${i}">
           <div class="m-ico">${ic('m_' + m.id)}<span class="m-cnt">0</span></div>
           <div class="m-info"><div class="m-name"></div><div class="m-prod"></div>
             <div class="m-ms"><div class="bar gold"><i></i></div><span></span></div></div>
           <button class="btn mbuy"><small></small><span class="cost-wrap"></span></button></div>`).join('')}`;
-      for (const b of $$('#amt button', v)) b.onclick = () => { SET.amount = b.dataset.a === 'max' ? 'max' : +b.dataset.a; saveSet(); sfx('click'); VIEWS.machines(v, false); };
+      for (const b of $$('#amt button', v)) b.onclick = () => { SET.amount = AMT_LABEL[b.dataset.a] ? b.dataset.a : +b.dataset.a; saveSet(); sfx('click'); VIEWS.machines(v, false); };
       for (const row of $$('.mrow', v)) {
         const i = +row.dataset.i;
         holdRepeat($('.mbuy', row), (rep) => buyMachine(i, rep));
@@ -518,7 +546,7 @@ const VIEWS = {
       const locked = i >= s.seen.m;
       row.classList.toggle('locked', locked);
       const info = game.machineInfo(i);
-      const amt = SET.amount === 'max' ? Math.max(1, info.maxBuy) : SET.amount;
+      const amt = rowAmount(row, info);
       const c = game.cost(i, amt);
       const can = !locked && info.allowed && s.crystals.gte(c);
       row.classList.toggle('can', can);
@@ -551,7 +579,7 @@ const VIEWS = {
       b.disabled = locked || !info.allowed;
       b.classList.toggle('no', !can);
       b.classList.toggle('green', can);
-      setText($('small', b), SET.amount === 'max' ? `קנה ×${amt}` : amt === 1 ? 'קנה' : `קנה ×${amt}`);
+      setText($('small', b), amt === 1 && !dynAmt() ? 'קנה' : `קנה ×${amt}`);
       setHTML($('.cost-wrap', b), cost(c));
     }
   },
@@ -816,6 +844,11 @@ function setHTML(el, h) { if (el && el.dataset.h !== h) { el.dataset.h = h; el.i
 
 // ---------------------------------------------------------------- actions
 let threeAsk = false;
+function buyAmount(i) {
+  if (!dynAmt()) return SET.amount;
+  const row = document.querySelector(`.mrow[data-i="${i}"]`);
+  return row && row._amt != null ? row._amt : wantAmount(game.machineInfo(i));
+}
 function buyMachine(i, rep = 0) {
   const s = game.state;
   if (s.challenge === 'three' && !s.threeSet.includes(i) && s.threeSet.length === 2) {
@@ -823,11 +856,12 @@ function buyMachine(i, rep = 0) {
     if (!game.machineInfo(i).canBuy) { sfx('error'); return false; }
     threeAsk = true;
     confirmBox('הסוג השלישי והאחרון', `${esc(MACHINES[i].name)} יהיה הסוג השלישי והאחרון בגלקסיה הזאת. אחריו אי אפשר לקנות סוגים אחרים עד הסופרנובה הבאה.`, 'כן, לקנות')
-      .then(ok => { threeAsk = false; if (ok && !game.buy(i, SET.amount === 'max' ? 'max' : SET.amount)) sfx('error'); });
+      .then(ok => { threeAsk = false; if (ok && !game.buy(i, buyAmount(i))) sfx('error'); });
     return false;
   }
-  const n = SET.amount === 'max' ? 'max' : SET.amount;
-  const got = game.buy(i, n);
+  // buy exactly what the button shows; if that is no longer affordable, fall back to a fresh amount
+  let got = game.buy(i, buyAmount(i));
+  if (!got && dynAmt()) got = game.buy(i, wantAmount(game.machineInfo(i)));
   if (!got) { if (!rep) { sfx('error'); buzz(30); } return false; }
   return true;
 }

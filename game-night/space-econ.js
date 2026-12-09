@@ -1,7 +1,7 @@
 // "תחנת החלל" — economy / game logic [ECONOMY]
 // Pure, deterministic, no DOM. Works in the browser (ES module) and in node (import directly).
 //
-//   import { createGame, fmt } from './space-econ.js?v=58';
+//   import { createGame, fmt } from './space-econ.js?v=59';
 //   const g = createGame(localStorage.getItem('space-save'));   // string | object | null
 //   g.onEvent((type, data) => …);                                // returns unsubscribe()
 //   requestAnimationFrame loop → g.tick(dt_seconds)

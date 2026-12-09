@@ -6,8 +6,8 @@
 //   states: idle | listening | talking | sleeping   (happy | dizzy | eating are accepted and mapped to reactions)
 //   react : pet | tickle | horn | bonk | eat | wake  (one-shots that return to the current base state by themselves)
 //   onHit : cb({part:'head'|'belly'|'horn'|'body', x, y})  x/y in container px
-import { UNICORN, NATURE, PROPS, BACKGROUND, SPRITES, FX } from './unicorn/manifest.js?v=58';
-import { applyUnicornLook } from './unicorn/unicorn-look.js?v=58';
+import { UNICORN, NATURE, PROPS, BACKGROUND, SPRITES, FX } from './unicorn/manifest.js?v=59';
+import { applyUnicornLook } from './unicorn/unicorn-look.js?v=59';
 
 const CDN = 'https://cdn.jsdelivr.net/npm/three@0.160.0/';
 

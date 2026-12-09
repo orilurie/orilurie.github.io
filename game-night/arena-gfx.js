@@ -1,7 +1,7 @@
 // זירה – graphics: sprites and effects from Kenney's "Top-down Shooter" and "Particle Pack"
 // (both CC0, see arena-gfx/LICENSE-*), plus pseudo-3D walls and soft lighting.
 
-import { isRich } from './gfx-mode.js?v=58';
+import { isRich } from './gfx-mode.js?v=59';
 
 const BASE = 'arena-gfx/';
 const imgs = {};
