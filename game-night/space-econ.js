@@ -1,7 +1,7 @@
 // "תחנת החלל" — economy / game logic [ECONOMY]
 // Pure, deterministic, no DOM. Works in the browser (ES module) and in node (import directly).
 //
-//   import { createGame, fmt } from './space-econ.js?v=59';
+//   import { createGame, fmt } from './space-econ.js?v=60';
 //   const g = createGame(localStorage.getItem('space-save'));   // string | object | null
 //   g.onEvent((type, data) => …);                                // returns unsubscribe()
 //   requestAnimationFrame loop → g.tick(dt_seconds)
@@ -450,7 +450,8 @@ export function createGame(save, opts = {}) {
   function getCache() { if (!cache) cache = calcProd(); return cache; }
   const buffMult = (type) => s.buffs.filter(b => b.type === type).reduce((a, b) => a * b.mult, 1);
   const prodBase = () => getCache().base;                        // per second, without comet buffs
-  const prod = () => prodBase().mul(buffMult('frenzy'));       // per second, current
+  const cheat = { prod: 1, tap: 1 };                           // player cheats (set by the UI, never saved)
+  const prod = () => prodBase().mul(buffMult('frenzy') * cheat.prod);       // per second, current
   function tapParts(ups = s.upgrades) {
     let mult = 1, pct = 0;
     for (const u of UPGRADES) if (u.kind === 'tap' && ups[u.id]) { mult *= u.tapMult; pct += u.tapPct; }
@@ -600,7 +601,7 @@ export function createGame(save, opts = {}) {
   // ---- actions
   function tap() {
     if (s.challenge === 'notap') return ZERO;
-    const v = tapValue();
+    const v = tapValue().mul(cheat.tap);
     earn(v); s.stats.taps++;
     return v;
   }
@@ -816,7 +817,7 @@ export function createGame(save, opts = {}) {
     onEvent(cb) { listeners.add(cb); return () => listeners.delete(cb); },
     tick, tap, buy, buyUpgrade, canSupernova, novaBlock, supernova, pendingStardust, buyGate, gateAvailable, gateCost, catchComet, buyShop,
     offline, offlineRate, offlineCap, canDaily, claimDaily, continueEndless, newGamePlus, serialize,
-    prod, prodBase, tapValue: () => tapValue(), cost, maxBuy, upgradeCost, machineInfo, upgradeList, gateInfo, shopList,
+    cheat, prod, prodBase, tapValue: () => tapValue().mul(cheat.tap), cost, maxBuy, upgradeCost, machineInfo, upgradeList, gateInfo, shopList,
     achievementList, stats, multipliers, galaxy: gx, prodIf, machineIf, tapIf, invalidate: dirty,
     cometActive: () => s.comet.active > 0, buffs: () => s.buffs.map(b => ({ ...b, ...BUFFS[b.type] })),
     // debug helpers (?debug=1)

@@ -473,3 +473,11 @@ body.shake #play { animation: shake .5s linear 3; }
 @media not ((min-aspect-ratio: 5/4) and (min-width: 600px)) {
   body[data-drawer="full"] .toasts { bottom: auto; top: calc(var(--sat) + 8px); flex-direction: column; }
 }
+
+/* player name + cheats */
+.name-in { width: 150px; height: 38px; padding: 0 10px; border-radius: 11px; border: 1px solid var(--line); background: rgba(0, 0, 0, .35); color: var(--text); font: inherit; font-size: 16px; }
+.cheat-box { padding: 4px 10px 10px; margin-bottom: 8px; border-color: color-mix(in srgb, var(--gold) 55%, transparent); background: color-mix(in srgb, var(--gold) 8%, rgba(10, 8, 30, .6)); }
+.cheat-box .set-row { padding: 8px 0; background: none; border: 0; box-shadow: none; }
+.cheat-box .seg button { min-width: 0; padding: 0 8px; font-size: 12px; }
+body.cheating .hud-main { position: relative; }
+body.cheating .hud-main::after { content: '🎮'; position: absolute; top: -6px; inset-inline-start: -6px; font-size: 18px; }

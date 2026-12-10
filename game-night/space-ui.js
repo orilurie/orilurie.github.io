@@ -1,10 +1,10 @@
 // "תחנת החלל" – shell: HUD, panels, popups, save/load, offline, daily gift, settings, ending screens [SHELL]
 // Logic lives in space-econ.js (pure), rendering in space-scene.js (PixiJS). This file wires them to the HTML UI.
 // Works without the scene too (CSS fallback asteroid + HTML comet), so the game is playable even if WebGL fails.
-import * as E from './space-econ.js?v=59';
-import * as A from './space/manifest.js?v=59';
+import * as E from './space-econ.js?v=60';
+import * as A from './space/manifest.js?v=60';
 
-export const VERSION = 59;
+export const VERSION = 60;
 const params = new URLSearchParams(location.search);
 const debugOn = params.get('debug') === '1';
 
@@ -39,7 +39,7 @@ const now = () => performance.now();
 
 // ---------------------------------------------------------------- storage
 const SAVE_KEY = 'space-save', SAVE_T = SAVE_T0, SET_KEY = 'space-settings', UI_KEY = 'space-ui';
-const SET = { sound: true, music: true, vibrate: true, quality: 'high', amount: 1 };
+const SET = { sound: true, music: true, vibrate: true, quality: 'high', amount: 1, cheats: false, cheatProd: 10, cheatTap: 100 };
 try { Object.assign(SET, JSON.parse(localStorage.getItem(SET_KEY) || '{}')); } catch {}
 const saveSet = () => { try { localStorage.setItem(SET_KEY, JSON.stringify(SET)); } catch {} };
 const UI = { tab: 'machines', achSeen: 0 };
@@ -754,8 +754,21 @@ const VIEWS = {
 
   settings(v, force) {
     if (!force) return;
+    const cheatOk = isCheatName(playerName());
+    const segOf = (k, opts) => `<div class="seg" data-cseg="${k}">${opts.map(x => `<button data-v="${x}" class="${SET[k] === x ? 'on' : ''}"><bdi dir="ltr">×${x.toLocaleString('en')}</bdi></button>`).join('')}</div>`;
+    const cheatBox = !cheatOk ? '' : `<div class="cheat-box card"><div class="set-row"><div><b>🎮 צ׳יטים של אורי מורי</b><small>${SET.cheats ? 'פעילים' : 'כבויים'} · אפשר להדליק ולכבות מתי שרוצים</small></div>
+        <button class="tog ${SET.cheats ? 'on' : ''}" data-set="cheats" role="switch" aria-checked="${!!SET.cheats}" aria-label="צ׳יטים"></button></div>
+      ${SET.cheats ? `<div class="set-row"><div><b>ייצור</b></div>${segOf('cheatProd', [1, 10, 100, 1000])}</div>
+        <div class="set-row"><div><b>הקשה</b></div>${segOf('cheatTap', [1, 100, 10000, 1000000])}</div>
+        <div class="set-btns">
+          <button class="btn ghost" data-dbg="cx">💎 ×1000 גבישים</button><button class="btn ghost" data-dbg="dust">✨ +100 אבק</button>
+          <button class="btn ghost" data-dbg="comet">☄️ שביט עכשיו</button><button class="btn ghost" data-dbg="ff3600">⏩ +שעה</button>
+          <button class="btn ghost" data-dbg="gate">🌀 שלב בשער</button><button class="btn ghost" data-dbg="gal">🌌 גלקסיה הבאה</button>
+        </div>` : ''}</div>`;
     const tog = (k, name, sub) => `<div class="set-row card"><div><b>${name}</b>${sub ? `<small>${sub}</small>` : ''}</div><button class="tog ${SET[k] ? 'on' : ''}" data-set="${k}" role="switch" aria-checked="${!!SET[k]}" aria-label="${name}"></button></div>`;
     v.innerHTML = `<div class="v-head"><h2>הגדרות</h2></div>
+      <div class="set-row card"><div><b>שם שחקן</b></div><input id="s-name" class="name-in" maxlength="16" placeholder="איך קוראים לך?" value="${esc(playerName())}"></div>
+      ${cheatBox}
       ${tog('sound', 'צלילים')}${tog('music', 'מוזיקה')}${tog('vibrate', 'רטט')}
       <div class="set-row card"><div><b>איכות גרפיקה</b><small>נמוכה: פחות חלקיקים, בלי פרלקסה</small></div>
         <div class="seg" id="q"><button data-q="high">גבוהה</button><button data-q="low">נמוכה</button></div></div>
@@ -777,6 +790,7 @@ const VIEWS = {
       const k = b.dataset.set; SET[k] = !SET[k]; saveSet();
       b.classList.toggle('on', SET[k]); b.setAttribute('aria-checked', SET[k]);
       if (k === 'music') syncMusic();
+      if (k === 'cheats') { applyCheats(); toast({ icon: 'crystal', title: SET.cheats ? '🎮 צ׳יטים פעילים' : 'צ׳יטים כבויים', ms: 1600 }); VIEWS.settings(v, true); return; }
       if (k === 'vibrate' && SET.vibrate) buzz(30);
       sfx('click');
     };
@@ -821,8 +835,30 @@ const VIEWS = {
       location.reload();
     };
     for (const b of $$('[data-dbg]', v)) b.onclick = () => debugAct(b.dataset.dbg);
+    for (const sg of $$('[data-cseg]', v)) for (const b of $$('button', sg)) b.onclick = () => {
+      SET[sg.dataset.cseg] = +b.dataset.v; saveSet(); applyCheats(); sfx('click');
+      for (const x of $$('button', sg)) x.classList.toggle('on', x === b);
+    };
+    const ni = $('#s-name', v);
+    ni.oninput = () => {
+      const was = isCheatName(playerName());
+      try { localStorage.setItem(NAME_KEY, ni.value.trim().slice(0, 16)); } catch {}
+      applyCheats();
+      if (was !== isCheatName(playerName())) { VIEWS.settings(v, true); const n2 = $('#s-name', v); n2.focus(); n2.setSelectionRange(n2.value.length, n2.value.length); }
+    };
   },
 };
+
+// ---------------------------------------------------------------- cheats (only for the player named "אורי מורי")
+const NAME_KEY = 'hathatul-name';   // shared with the other games
+function playerName() { try { return localStorage.getItem(NAME_KEY) || ''; } catch { return ''; } }
+function isCheatName(n) { const k = String(n).toLowerCase().replace(/[\s'"׳״\-_.]/g, ''); return k === 'אורימורי' || k === 'orimori'; }
+function applyCheats() {
+  const on = !!SET.cheats && isCheatName(playerName());
+  game.cheat.prod = on ? SET.cheatProd : 1;
+  game.cheat.tap = on ? SET.cheatTap : 1;
+  document.body.classList.toggle('cheating', on);
+}
 
 // "עוד ~X דק׳" while the stage is within reach of this galaxy's income; otherwise (galaxy 7: the big last
 // stages) roughly how many more supernovas – each one lifts the galaxy's scale by about 5 orders of magnitude
@@ -1242,6 +1278,7 @@ if (debugOn) {
 (async function boot() {
   const raw = loadGame();
   game.onEvent(onGameEvent);
+  applyCheats();
   try { applyTheme(); } catch (e) { console.warn(e); }
   shownC = game.state.crystals;
   if (isSide()) setDrawer('half');
