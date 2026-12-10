@@ -1,7 +1,7 @@
 // "תחנת החלל" — economy / game logic [ECONOMY]
 // Pure, deterministic, no DOM. Works in the browser (ES module) and in node (import directly).
 //
-//   import { createGame, fmt } from './space-econ.js?v=60';
+//   import { createGame, fmt } from './space-econ.js?v=61';
 //   const g = createGame(localStorage.getItem('space-save'));   // string | object | null
 //   g.onEvent((type, data) => …);                                // returns unsubscribe()
 //   requestAnimationFrame loop → g.tick(dt_seconds)
@@ -397,6 +397,7 @@ function migrate(o) {
 // =====================================================================================================================
 // Game
 export function createGame(save, opts = {}) {
+  const cheat = { prod: 1, tap: 1 };   // player cheats (set by the UI, never saved)
   let s;
   if (save == null) s = newState(opts.seed ?? (Date.now() >>> 0));
   else {
@@ -437,6 +438,7 @@ export function createGame(save, opts = {}) {
     return dm;
   }
   function calcProd(machines = s.machines, ups = s.upgrades) {
+    const cm = cheat.prod;
     let sum = ZERO;
     const per = [];
     for (let i = 0; i < MACHINES.length; i++) {
@@ -445,13 +447,13 @@ export function createGame(save, opts = {}) {
       per.push(p); sum = sum.add(p);
     }
     const gm = globalMult(machines, ups);
-    return { base: sum.mul(gm), per: per.map(p => p.mul(gm)) };
+    const g2 = cm !== 1 ? gm.mul(cm) : gm;                      // player cheat: real income, not just the label
+    return { base: sum.mul(g2), per: per.map(p => p.mul(g2)) };
   }
   function getCache() { if (!cache) cache = calcProd(); return cache; }
   const buffMult = (type) => s.buffs.filter(b => b.type === type).reduce((a, b) => a * b.mult, 1);
   const prodBase = () => getCache().base;                        // per second, without comet buffs
-  const cheat = { prod: 1, tap: 1 };                           // player cheats (set by the UI, never saved)
-  const prod = () => prodBase().mul(buffMult('frenzy') * cheat.prod);       // per second, current
+  const prod = () => prodBase().mul(buffMult('frenzy'));       // per second, current
   function tapParts(ups = s.upgrades) {
     let mult = 1, pct = 0;
     for (const u of UPGRADES) if (u.kind === 'tap' && ups[u.id]) { mult *= u.tapMult; pct += u.tapPct; }

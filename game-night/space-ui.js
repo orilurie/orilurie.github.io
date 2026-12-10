@@ -1,10 +1,10 @@
 // "תחנת החלל" – shell: HUD, panels, popups, save/load, offline, daily gift, settings, ending screens [SHELL]
 // Logic lives in space-econ.js (pure), rendering in space-scene.js (PixiJS). This file wires them to the HTML UI.
 // Works without the scene too (CSS fallback asteroid + HTML comet), so the game is playable even if WebGL fails.
-import * as E from './space-econ.js?v=60';
-import * as A from './space/manifest.js?v=60';
+import * as E from './space-econ.js?v=61';
+import * as A from './space/manifest.js?v=61';
 
-export const VERSION = 60;
+export const VERSION = 61;
 const params = new URLSearchParams(location.search);
 const debugOn = params.get('debug') === '1';
 
@@ -39,8 +39,9 @@ const now = () => performance.now();
 
 // ---------------------------------------------------------------- storage
 const SAVE_KEY = 'space-save', SAVE_T = SAVE_T0, SET_KEY = 'space-settings', UI_KEY = 'space-ui';
-const SET = { sound: true, music: true, vibrate: true, quality: 'high', amount: 1, cheats: false, cheatProd: 10, cheatTap: 100 };
+const SET = { sound: true, music: true, vibrate: true, quality: 'high', amount: 1, cheats: false, cheatProd: 1e6, cheatTap: 1e6 };
 try { Object.assign(SET, JSON.parse(localStorage.getItem(SET_KEY) || '{}')); } catch {}
+for (const k of ['cheatProd', 'cheatTap']) if (![1, 1e3, 1e6, 1e9].includes(SET[k])) SET[k] = 1e6;
 const saveSet = () => { try { localStorage.setItem(SET_KEY, JSON.stringify(SET)); } catch {} };
 const UI = { tab: 'machines', achSeen: 0 };
 try { Object.assign(UI, JSON.parse(localStorage.getItem(UI_KEY) || '{}')); } catch {}
@@ -755,11 +756,11 @@ const VIEWS = {
   settings(v, force) {
     if (!force) return;
     const cheatOk = isCheatName(playerName());
-    const segOf = (k, opts) => `<div class="seg" data-cseg="${k}">${opts.map(x => `<button data-v="${x}" class="${SET[k] === x ? 'on' : ''}"><bdi dir="ltr">×${x.toLocaleString('en')}</bdi></button>`).join('')}</div>`;
+    const segOf = (k, opts) => `<div class="seg" data-cseg="${k}">${opts.map(x => `<button data-v="${x}" class="${SET[k] === x ? 'on' : ''}">${CHEAT_LABEL[x]}</button>`).join('')}</div>`;
     const cheatBox = !cheatOk ? '' : `<div class="cheat-box card"><div class="set-row"><div><b>🎮 צ׳יטים של אורי מורי</b><small>${SET.cheats ? 'פעילים' : 'כבויים'} · אפשר להדליק ולכבות מתי שרוצים</small></div>
         <button class="tog ${SET.cheats ? 'on' : ''}" data-set="cheats" role="switch" aria-checked="${!!SET.cheats}" aria-label="צ׳יטים"></button></div>
-      ${SET.cheats ? `<div class="set-row"><div><b>ייצור</b></div>${segOf('cheatProd', [1, 10, 100, 1000])}</div>
-        <div class="set-row"><div><b>הקשה</b></div>${segOf('cheatTap', [1, 100, 10000, 1000000])}</div>
+      ${SET.cheats ? `<div class="set-row"><div><b>ייצור</b></div>${segOf('cheatProd', CHEAT_STEPS)}</div>
+        <div class="set-row"><div><b>הקשה</b></div>${segOf('cheatTap', CHEAT_STEPS)}</div>
         <div class="set-btns">
           <button class="btn ghost" data-dbg="cx">💎 ×1000 גבישים</button><button class="btn ghost" data-dbg="dust">✨ +100 אבק</button>
           <button class="btn ghost" data-dbg="comet">☄️ שביט עכשיו</button><button class="btn ghost" data-dbg="ff3600">⏩ +שעה</button>
@@ -850,6 +851,8 @@ const VIEWS = {
 };
 
 // ---------------------------------------------------------------- cheats (only for the player named "אורי מורי")
+const CHEAT_STEPS = [1, 1e3, 1e6, 1e9];
+const CHEAT_LABEL = { 1: 'רגיל', 1000: '×אלף', 1000000: '×מיליון', 1000000000: '×מיליארד' };
 const NAME_KEY = 'hathatul-name';   // shared with the other games
 function playerName() { try { return localStorage.getItem(NAME_KEY) || ''; } catch { return ''; } }
 function isCheatName(n) { const k = String(n).toLowerCase().replace(/[\s'"׳״\-_.]/g, ''); return k === 'אורימורי' || k === 'orimori'; }
@@ -857,6 +860,7 @@ function applyCheats() {
   const on = !!SET.cheats && isCheatName(playerName());
   game.cheat.prod = on ? SET.cheatProd : 1;
   game.cheat.tap = on ? SET.cheatTap : 1;
+  game.invalidate();
   document.body.classList.toggle('cheating', on);
 }
 
