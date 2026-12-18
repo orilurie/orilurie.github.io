@@ -699,6 +699,11 @@ html[data-gfx="rich"] .game-card.gc-unicorn:hover .gc-art { transform: scale(1.1
 html[data-gfx="rich"] .game-card.gc-space { background: radial-gradient(circle at 80% 20%, rgba(255, 122, 217, .55), transparent 45%), radial-gradient(circle at 15% 90%, rgba(111, 240, 255, .35), transparent 50%), linear-gradient(145deg, #2b1a6e, #0b0824); }
 html[data-gfx="rich"] .game-card.gc-space .gc-art { margin: 0 auto; background: url(space/atlas/icons.webp) no-repeat calc(702 / (1024 - 96) * 100%) calc(302 / (700 - 96) * 100%) / calc(1024 / 96 * 100%) calc(700 / 96 * 100%); }
 html[data-gfx="rich"] .game-card.gc-space:hover .gc-art { transform: scale(1.12) rotate(-8deg); }
+.game-card.gc-mystery { grid-column: 1 / -1; }
+html[data-gfx="rich"] .game-card.gc-mystery { background: radial-gradient(circle at 82% 18%, rgba(255, 214, 102, .55), transparent 42%), linear-gradient(145deg, #7a4fd0, #3a2a7a 60%, #241a4f); }
+html[data-gfx="rich"] .game-card.gc-mystery .gc-art { margin: 0 auto; width: 68px; height: 68px; border-radius: 50%; background: radial-gradient(circle, #ffe7a8, #f5b84a); border: 3px solid #fff; object-fit: cover; }
+html[data-gfx="rich"] .game-card.gc-mystery.noart .gc-icon { display: block; font-size: 52px; }
+html[data-gfx="rich"] .game-card.gc-mystery:hover .gc-art { transform: scale(1.12) rotate(6deg); }
 html[data-gfx="rich"] .game-card::after { content: ''; position: absolute; inset: 0; background: radial-gradient(circle at 30% 10%, rgba(255, 255, 255, .28), transparent 55%); pointer-events: none; }
 
 /* felt table */

@@ -1,0 +1,44 @@
+"מי עשה את זה?" – asset credits
+All third-party assets in this folder are CC0 1.0 (public domain). See LICENSE-CC0.txt.
+Models were converted to glTF, merged, recoloured and compressed (meshopt, webp textures) for the web.
+
+3D MODELS
+- Quaternius – Ultimate Animated Character Pack (CC0)
+  https://opengameart.org/content/animated-characters-pack  (quaternius.com)
+  -> models/chars/*.glb, models/chars/anims.glb (skin tones and face colours adjusted)
+- Quaternius – Ultimate House Interior Pack (CC0)
+  https://opengameart.org/content/lowpoly-house-interior-pack
+  -> furniture.glb: tables, sofas, armchairs, beds, kitchen, bathroom, shelves, lamps, plants
+- Quaternius – Fantasy Props MegaKit (CC0)
+  https://opengameart.org/content/fantasy-props-megakit
+  -> furniture.glb: barrel, crate, chest + coins, bench, cabinet, cauldron, candles, cart, bed
+- Kenney – Furniture Kit (CC0)  https://opengameart.org/content/furniture-kit  (kenney.nl)
+  -> tv, rugs, wardrobe
+- Kenney – Nature Kit (CC0)  (kenney.nl)
+  -> palms, bushes, trees, flowers, rocks, statue head, campfire
+- Kenney – Food Kit (CC0)  (kenney.nl)
+  -> cake, cookies, cupcake
+- Kenney – Pirate Kit (CC0)  (kenney.nl)
+  -> rowing boat
+- "Treasure pack" (CC0)  https://opengameart.org/content/treasure-pack
+  -> crown
+- Procedural props (mystery/props.js: clock, piano, harp, globe, umbrella, sandcastle, diamond,
+  pearl, shell, cookie jar, ...) were written for this game.
+
+SOUND EFFECTS
+- Kenney – Interface Sounds (CC0)  (kenney.nl)
+  -> sfx/x, remove, undo, select, hint, error, caught, star, drop, toggle
+- "Bubble Pop" by TheBuilder15 (CC0)  https://freesound.org/s/411462/   -> sfx/place.mp3
+- "Item Sparkle" by Mr._Fritz_ (CC0)  https://freesound.org/s/545238/   -> sfx/sparkle.mp3
+- mintodog – Cozy Puzzle Jingle & Result (CC0)  https://opengameart.org/content/cozy-puzzle-jingle-result
+  -> sfx/win.mp3, sfx/wrong.mp3 (trimmed)
+
+MUSIC
+- mintodog – Cozy Puzzle music (CC0), opengameart.org:
+  cozy-puzzle-in-game-2 -> music/grandma.mp3
+  cozy-puzzle-in-game-1 -> music/beach.mp3
+  cozy-puzzle-stage-select -> music/mansion.mp3
+  cozy-puzzle-title -> music/menu.mp3
+
+CHARACTER PORTRAITS
+- portraits/*.webp were rendered from the character models above.

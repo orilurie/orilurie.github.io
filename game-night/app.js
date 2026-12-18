@@ -1,14 +1,14 @@
-import * as Hathatul from './game.js?v=61';
-import * as Quartets from './quartets.js?v=61';
-import { renderQuartets, quartetsRulesHtml, quartetsDragTargets, quartetsWhy, playQuartetEvents } from './quartets-ui.js?v=61';
-import * as Battleship from './battleship.js?v=61';
-import * as Imposter from './imposter.js?v=61';
-import { renderImposter, imposterAct, playImposterEvents, imposterRulesHtml } from './imposter-ui.js?v=61';
-import { initBattleship, renderBattleshipHud, syncBattleship, battleshipAct, prepareBattleshipEvents, playBattleshipEvents, battleshipRulesHtml } from './battleship-ui.js?v=61';
-import { hostTransport, clientTransport, setNetLog } from './net.js?v=61';
-import { snapshot, playEvents, turnFx, confetti, emojiFx, STRIP } from './anim.js?v=61';
-import { play, haptic, settings as sfxSettings, toggle as toggleSfx } from './sfx.js?v=61';
-import { gfxMode, setGfxMode } from './gfx-mode.js?v=61';
+import * as Hathatul from './game.js?v=62';
+import * as Quartets from './quartets.js?v=62';
+import { renderQuartets, quartetsRulesHtml, quartetsDragTargets, quartetsWhy, playQuartetEvents } from './quartets-ui.js?v=62';
+import * as Battleship from './battleship.js?v=62';
+import * as Imposter from './imposter.js?v=62';
+import { renderImposter, imposterAct, playImposterEvents, imposterRulesHtml } from './imposter-ui.js?v=62';
+import { initBattleship, renderBattleshipHud, syncBattleship, battleshipAct, prepareBattleshipEvents, playBattleshipEvents, battleshipRulesHtml } from './battleship-ui.js?v=62';
+import { hostTransport, clientTransport, setNetLog } from './net.js?v=62';
+import { snapshot, playEvents, turnFx, confetti, emojiFx, STRIP } from './anim.js?v=62';
+import { play, haptic, settings as sfxSettings, toggle as toggleSfx } from './sfx.js?v=62';
+import { gfxMode, setGfxMode } from './gfx-mode.js?v=62';
 
 const { POWERS, MIN_PLAYERS, MAX_PLAYERS } = Hathatul;
 // The games this app can host. A room is created for one game; joiners just follow the room.
@@ -19,7 +19,7 @@ const GAMES = {
   imposter: { rules: Imposter, name: 'המתחזה', icon: '🕵️', art: 'detective', blurb: 'כולם יודעים את המילה הסודית – חוץ מהמתחזה. מי משקר?' },
 };
 const EMOJIS = ['😂', '😱', '👏', '🐭', '😡', '🙏'];
-export const VERSION = 61; // bump on every deploy, together with version.json, the ?v= in index.html and the imports below
+export const VERSION = 62; // bump on every deploy, together with version.json, the ?v= in index.html and the imports below
 
 // Browsers (especially in-app ones) may serve a cached old page. version.json is fetched
 // fresh; if it's newer, reload once with a changed URL so the new page is fetched.
@@ -488,6 +488,7 @@ function renderHome() {
         <a class="game-card gc-flip" href="flip.html${debugOn ? '?debug=1' : ''}"><span class="gc-icon">🙃</span><img class="gc-art" src="flip/ui/char_green_front.png" alt=""><b>עולם הפוך</b><small>מטים את הטלפון – הכבידה מתהפכת</small></a>
         <a class="game-card gc-unicorn" href="unicorn.html${debugOn ? '?debug=1' : ''}"><span class="gc-icon">🦄</span><img class="gc-art" src="unicorn/sprites/unicorn.webp" alt="" onerror="this.parentNode.classList.add('noart');this.remove()"><b>ניצנוץ</b><small>חד־קרן מדבר – חוזר אחריכם בקול מצחיק</small></a>
         <a class="game-card gc-space" href="space.html${debugOn ? '?debug=1' : ''}"><span class="gc-icon">🚀</span><span class="gc-art" aria-hidden="true"></span><b>תחנת החלל</b><small>כורים גבישים, בונים צי ופותחים את השער הבין־גלקטי</small></a>
+        <a class="game-card gc-mystery" href="mystery.html${debugOn ? '?debug=1' : ''}"><span class="gc-icon">🕵️</span><img class="gc-art" src="mystery/portraits/dana.webp" alt="" onerror="this.parentNode.classList.add('noart');this.remove()"><b>מי עשה את זה?</b><small>תעלומות בלש – מי גנב את האוצר?</small></a>
       </div>`;
   const joinBox = `
       <div class="or">יש לכם קוד חדר? (המשחק נקבע לפי החדר)</div>
