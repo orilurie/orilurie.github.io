@@ -91,11 +91,18 @@ export function profileFor(n, maxLevel, extra = {}) {
 function buildBase(rng, p, areaKey) {
   const area = AREA_BY_KEY[areaKey];
   const n = p.n;
-  const R0 = rng.int(p.R[0], p.R[1]);
+  const R0 = Math.min(rng.int(p.R[0], p.R[1]), Object.keys(area.rooms).length);
   const { grid, R } = floorPlan(rng, n, R0, p.wobble ?? 1);
   const types = rng.shuffle(Object.keys(area.rooms)).slice(0, R);
   const rooms = types.map((t, i) => ({ id: i, type: t, name: area.rooms[t].name }));
-  const chars = rng.shuffle(CAST.map(c => c.key)).slice(0, n - 1);
+  // [EXPAND] p.cast = {charKey: weight} → weighted pick without replacement (area-flavoured casts)
+  let chars;
+  if (p.cast) {
+    const pool = CAST.map(c => c.key).filter(k => (p.cast[k] ?? 1) > 0);
+    chars = [];
+    while (chars.length < n - 1 && pool.length) { const k = rng.weighted(pool, x => p.cast[x] ?? 1); chars.push(k); pool.splice(pool.indexOf(k), 1); }
+    rng.shuffle(chars);
+  } else chars = rng.shuffle(CAST.map(c => c.key)).slice(0, n - 1);
   const suspects = chars.map((k, i) => ({ id: 's' + i, charKey: k }));
   const items = suspects.map(s => s.id).concat(['T']);
   // solution: one item per row / col, thief rule
@@ -150,7 +157,7 @@ function buildBase(rng, p, areaKey) {
       add(type, r, c); used.add(type); have++;
     }
   }
-  const tkey = rng.pick(area.treasures);
+  const tkey = p.treasure || rng.pick(area.treasures);
   return { area: areaKey, n, rooms, cells: grid, furniture, suspects, treasure: { type: tkey }, clues: [], globals: [], solution };
 }
 
@@ -338,14 +345,189 @@ function serialize(levels) {
 export const LEVELS = [\n${lines.join(',\n')}\n];\n`;
 }
 
+// ---------------------------------------------------------------- [EXPAND] 1000 levels in 10 areas
+// node gen.mjs --all [--v 62] [--only area] [--count 100]
+//   writes ../levels.js (small index: areas, ids, sizes, chunk loader) + ../levels/<area>-<k>.js (25 levels each).
+//   Levels 1–10 are copied verbatim from tools/curated.json (the hand-reviewed first levels: saves stay valid).
+export const AREA_ORDER = ['grandma', 'forest', 'beach', 'camp', 'farm', 'restaurant', 'museum', 'ship', 'castle', 'space'];
+export const PER_AREA = 100, CHUNK = 25;
+// area-flavoured casts: these characters are 4× more likely in that area
+const AREA_CAST = {
+  grandma: ['char2', 'char3', 'char16', 'char0', 'char4', 'char9', 'char10', 'char13', 'char33'],
+  forest: ['char3', 'char6', 'char7', 'char12', 'char13', 'char14', 'char26', 'char33'],
+  beach: ['char4', 'char5', 'char8', 'char11', 'char15', 'char17', 'char19', 'char30'],
+  camp: ['char27', 'char32', 'char11', 'char4', 'char5', 'char30', 'char31', 'char8', 'char1'],
+  farm: ['char20', 'char31', 'char7', 'char9', 'char16', 'char30', 'char2', 'char0'],
+  restaurant: ['char18', 'char6', 'char13', 'char10', 'char17', 'char33', 'char1', 'char26'],
+  museum: ['char25', 'char26', 'char12', 'char3', 'char14', 'char22', 'char33', 'char10'],
+  ship: ['char15', 'char19', 'char24', 'char32', 'char5', 'char11', 'char30', 'char17'],
+  castle: ['char22', 'char23', 'char21', 'char14', 'char24', 'char27', 'char2', 'char16'],
+  space: ['char29', 'char28', 'char12', 'char25', 'char1', 'char8', 'char30', 'char27'],
+};
+const AT = { grandma: 'בבית סבתא', forest: 'באחוזת היער', beach: 'בחוף הים', camp: 'במחנה הקיץ', farm: 'בחווה', restaurant: 'במסעדה',
+  museum: 'במוזיאון', ship: 'על ספינת הפיראטים', castle: 'בטירה', space: 'בתחנת החלל' };
+const hash01 = (...a) => { let h = 2166136261; for (const ch of a.join('|')) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return (h >>> 0) / 4294967296; };
+/** Difficulty plan for position j (0..99) of area ai (0..9): grid size + deduction technique band. */
+export function planFor(ai, j) {
+  const t = ai / (AREA_ORDER.length - 1), u = j / (PER_AREA - 1);
+  let d = 0.04 + 0.52 * t + 0.42 * u;
+  const k = j % 10;
+  if (j === 0) d -= 0.1;                      // a gentle first case in every new area
+  if (k === 4) d -= 0.14; else if (k === 7) d -= 0.07; else if (k === 9) d += 0.07;   // breathers + a "boss" every 10
+  d += (hash01('d', ai, j) - 0.5) * 0.12;
+  d = Math.max(0, Math.min(1, d));
+  const n = d < 0.12 ? 4 : d < 0.3 ? 5 : d < 0.52 ? 6 : d < 0.74 ? 7 : 8;
+  let tech = d < 0.18 ? 1 : d < 0.42 ? 2 : d < 0.68 ? 3 : 4;
+  tech = Math.min(tech, n <= 4 ? 2 : n === 5 ? 3 : 4);
+  tech = Math.max(tech, n >= 8 ? 3 : n >= 7 ? 2 : 1);
+  return { d: +d.toFixed(3), n, tech };
+}
+const KINDS = ['room', 'roomNeg', 'near', 'nearNeg', 'on', 'onNeg', 'edge', 'corner', 'rcorner', 'row', 'col', 'dir', 'same', 'sameNeg', 'empty', 'nobodyOn'];
+const THEMES = [['room', 'roomNeg'], ['near', 'nearNeg'], ['dir'], ['same', 'sameNeg'], ['on', 'onNeg', 'nobodyOn'], ['row', 'col'], ['edge', 'corner', 'rcorner'], ['empty']];
+function profileForPlan(areaKey, ai, j, plan, treasure) {
+  const r = rngFrom(`prof-${areaKey}-${j}`);
+  const base = profileFor(plan.n, plan.tech, { minLevel: plan.tech });
+  // clue mix: jitter every weight and give each level a "theme" (2 boosted clue families) → neighbours feel different
+  const w = {};
+  for (const k of KINDS) w[k] = (base.weights[k] || 0) * (0.45 + r.next() * 1.1);
+  const th = r.shuffle(THEMES.slice()).slice(0, 2);
+  for (const fam of th) for (const k of fam) w[k] = (w[k] || 0.5) * 2.4;
+  const R = base.R.slice();
+  if (r.next() < 0.35) R[1] = Math.min(R[1] + 1, plan.n + 1);       // sometimes more, smaller rooms
+  else if (r.next() < 0.3) R[0] = Math.max(2, R[0] - 1);           // sometimes fewer, bigger rooms
+  const cast = {}; for (const c of CAST) cast[c.key] = 1;
+  for (const k of AREA_CAST[areaKey] || []) cast[k] = 4;
+  return { ...base, weights: w, R, wobble: 0.5 + r.next() * 1.2, density: 0.32 + r.next() * 0.18, onBias: 0.2 + r.next() * 0.3,
+    requireGlobal: plan.tech >= 2 && r.next() < 0.18, cast, treasure, theme: th.map(f => f[0]) };
+}
+const TITLES = [
+  (t, g, at) => `מי לקח את ${t}?`,
+  (t, g, at) => `${t} ${g === 'f' ? 'נעלמה' : 'נעלם'}!`,
+  (t, g, at) => `איפה ${t}?`,
+  (t, g, at) => `תעלומת ${t}`,
+  (t, g, at) => `גניבה ${at}!`,
+  (t, g, at) => `${t} ${g === 'f' ? 'נעלמה' : 'נעלם'} ${at}`,
+  (t, g, at) => `מי חטף את ${t}?`,
+  (t, g, at) => `החיפוש אחר ${t}`,
+  (t, g, at) => `בהלה ${at}!`,
+  (t, g, at) => `הגנב של ${t}`,
+  (t, g, at) => `${t} ${g === 'f' ? 'נעלמה' : 'נעלם'} שוב!`,
+  (t, g, at) => `בלש ${at}`,
+  (t, g, at) => `לילה ${at}`,
+  (t, g, at) => `הסוד של ${t}`,
+];
+export function buildAll({ count = PER_AREA, only = null, seed = 'exp-v1', curated = [], log = () => {} } = {}) {
+  const out = {};             // area -> levels (in play order)
+  let nextId = 11;
+  for (let ai = 0; ai < AREA_ORDER.length; ai++) {
+    const areaKey = AREA_ORDER[ai];
+    const area = AREA_BY_KEY[areaKey];
+    const list = curated.filter(l => l.area === areaKey).sort((a, b) => a.id - b.id);
+    const tr = rngFrom(`${seed}-treasure-${areaKey}`);
+    let bag = [], lastT = list.length ? list[list.length - 1].treasure.type : null;
+    const recentTitles = list.map(l => l.title);
+    let lastTitleForm = -1;
+    for (let j = list.length; j < count; j++) {
+      const id = nextId++;
+      if (only && only !== areaKey) continue;
+      // treasure: shuffled bag per round, never the same as the previous level
+      if (!bag.length) { bag = tr.shuffle(area.treasures.slice()); if (bag[0] === lastT && bag.length > 1) bag.push(bag.shift()); }
+      const treasure = bag.shift(); lastT = treasure;
+      const plan = planFor(ai, j);
+      const p = profileForPlan(areaKey, ai, j, plan, treasure);
+      let level = null;
+      for (let k = 0; k < 24 && !level; k++) {
+        // later retries: plain weights (no theme), then a looser band, then any room count – the run never stalls
+        let pk = p;
+        if (k >= 4) pk = { ...p, weights: profileFor(plan.n, plan.tech).weights, requireGlobal: false };
+        if (k >= 10) pk = { ...pk, minLevel: Math.max(1, plan.tech - 1) };
+        if (k >= 16) pk = { ...pk, R: profileFor(plan.n, plan.tech).R, wobble: 1 };
+        level = generateLevel(`${seed}-${areaKey}-${j}-${k}`, pk, areaKey).level;
+      }
+      if (!level) throw new Error(`failed ${areaKey} #${j + 1} ${JSON.stringify(plan)}`);
+      level.id = id;
+      // title: rotate the forms, never repeat the previous form or a recent title
+      const T = TREASURES[treasure];
+      const seen = new Set(recentTitles.slice(-12));
+      const order = rngFrom(`${seed}-title-${areaKey}-${j}`).shuffle([...TITLES.keys()]);
+      let title = null;
+      for (const f of order) {
+        if (f === lastTitleForm) continue;
+        if (f === 10 && !recentTitles.some(x => x.includes(T.def))) continue;   // "… שוב!" only after it went missing before
+        const cand = TITLES[f](T.def, T.g, AT[areaKey]);
+        if (seen.has(cand)) continue;
+        title = cand; lastTitleForm = f; break;
+      }
+      level.title = title || `תיק מספר ${j + 1}`;
+      recentTitles.push(level.title);
+      list.push(level);
+      log(`${areaKey} #${j + 1} id=${id} n=${level.n} tech=${level.difficulty.level}/${plan.tech} clues=${level.clues.length}+${level.globals.length} "${level.title}"`);
+    }
+    out[areaKey] = list;
+  }
+  return out;
+}
+function serializeChunk(levels) {
+  const keys = ['id', 'area', 'n', 'title', 'tutorial', 'difficulty', 'rooms', 'cells', 'furniture', 'suspects', 'treasure', 'clues', 'globals', 'solution'];
+  const lines = levels.map(l => {
+    const o = {}; for (const k of keys) if (l[k] !== undefined) o[k] = l[k];
+    if (o.difficulty) o.difficulty = { level: o.difficulty.level, score: o.difficulty.score };
+    return JSON.stringify(o);
+  });
+  return `// Generated by mystery/tools/gen.mjs --all. Every level: unique solution + solvable by pure deduction.\nexport default [\n${lines.join(',\n')}\n];\n`;
+}
+function serializeIndex(byArea, v) {
+  const areas = AREA_ORDER.map(k => {
+    const ls = byArea[k] || [];
+    // ids as [from, to] runs (levels 1–10 keep their old ids, so saves stay valid)
+    const runs = [];
+    for (const l of ls) { const last = runs[runs.length - 1]; if (last && last[1] + 1 === l.id) last[1] = l.id; else runs.push([l.id, l.id]); }
+    return `  { key: '${k}', ids: ${JSON.stringify(runs)}, n: '${ls.map(l => l.n).join('')}' }`;
+  });
+  return `// Generated by mystery/tools/gen.mjs --all – level index (small; the levels themselves load per chunk on demand).
+// AREAS[a].ids = [from,to] id runs in play order, AREAS[a].n = grid size per level (one digit each).
+// Level j (0-based, play order) of an area lives in mystery/levels/<area>-<floor(j/${CHUNK})>.js.
+const V = '?v=${v}';
+export const CHUNK = ${CHUNK};
+export const AREAS = [
+${areas.join(',\n')}
+];
+for (const a of AREAS) { const ids = []; for (const [x, y] of a.ids) for (let i = x; i <= y; i++) ids.push(i); a.ids = ids; }
+/** Flat play order: [{id, area, ai, j, n}] */
+export const ORDER = AREAS.flatMap((a, ai) => a.ids.map((id, j) => ({ id, area: a.key, ai, j, n: +a.n[j] })));
+export const BY_ID = new Map(ORDER.map(o => [o.id, o]));
+const chunks = new Map();
+/** Promise of the level objects of one chunk (cached). */
+export function loadChunk(area, k) {
+  const key = area + '-' + k;
+  if (!chunks.has(key)) {
+    const p = import(\`./levels/\${key}.js\${V}\`).then(m => m.default);
+    p.catch(() => chunks.delete(key));
+    chunks.set(key, p);
+  }
+  return chunks.get(key);
+}
+/** Promise of the full level object with this id (null if unknown). */
+export async function loadLevel(id) {
+  const o = BY_ID.get(+id);
+  if (!o) return null;
+  const list = await loadChunk(o.area, Math.floor(o.j / CHUNK));
+  return list.find(l => l.id === o.id) || null;
+}
+`;
+}
+
 // ---------------------------------------------------------------- CLI
 const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
 if (isMain) {
   const args = process.argv.slice(2);
   const here = dirname(fileURLToPath(import.meta.url));
   if (args[0] === '--ship') {
-    const levels = buildCurated(args[1] || 'mystery-v62');
-    writeFileSync(join(here, '..', 'levels.js'), serialize(levels));
+    // [EXPAND] levels.js is now the 1000-level index (see --all). The 10 hand-reviewed first levels are frozen in
+    // tools/curated.json (built by buildCurated('mystery-v62') with the original 12-character cast / 3 areas; the
+    // bigger cast and treasure lists change its random picks, so it is no longer re-run). --ship just prints them.
+    const { readFileSync } = await import('node:fs');
+    const levels = JSON.parse(readFileSync(join(here, 'curated.json'), 'utf8'));
     for (const l of levels) {
       console.log(`#${l.id} ${l.area} n=${l.n} rooms=${l.rooms.length} clues=${l.clues.length}+${l.globals.length} diff=${JSON.stringify(l.difficulty)} "${l.title}"`);
       for (const c of [...l.clues, ...l.globals]) console.log('    ' + clueText(l, c));
@@ -393,6 +575,25 @@ if (isMain) {
     stats.totalSec = (Date.now() - t0) / 1000;
     for (const k in stats.byN) { const b = stats.byN[k]; b.avgMs = Math.round(b.ms / (b.ok + b.fail)); b.avgClues = +(b.clues / Math.max(1, b.ok)).toFixed(1); delete b.ms; delete b.clues; }
     console.log(JSON.stringify(stats, null, 1));
+  } else if (args[0] === '--all') {
+    const { readFileSync, mkdirSync, existsSync } = await import('node:fs');
+    const opt = (k, d) => (args.includes(k) ? args[args.indexOf(k) + 1] : d);
+    const curated = JSON.parse(readFileSync(join(here, 'curated.json'), 'utf8'));
+    const t0 = Date.now();
+    const only = opt('--only', null);
+    const byArea = buildAll({ count: +opt('--count', PER_AREA), only, curated, log: s => process.stderr.write(`[${((Date.now() - t0) / 1000).toFixed(0)}s] ${s}\n`) });
+    const dir = join(here, '..', 'levels');
+    if (!existsSync(dir)) mkdirSync(dir);
+    let bytes = 0;
+    for (const k of AREA_ORDER) {
+      const ls = byArea[k]; if (!ls || (only && only !== k)) continue;
+      for (let c = 0; c * CHUNK < ls.length; c++) {
+        const txt = serializeChunk(ls.slice(c * CHUNK, (c + 1) * CHUNK));
+        writeFileSync(join(dir, `${k}-${c}.js`), txt); bytes += txt.length;
+      }
+    }
+    if (!only) writeFileSync(join(here, '..', 'levels.js'), serializeIndex(byArea, opt('--v', '63')));
+    console.log(`done in ${((Date.now() - t0) / 1000).toFixed(0)}s, chunk bytes ${bytes}`);
   } else if (args[0] === '--one') {
     const [n, area, ml, seed] = args.slice(1);
     const { level } = generateLevel(seed, profileFor(+n, +ml), area);

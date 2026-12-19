@@ -45,6 +45,10 @@ const texCache = new Map();
 export function sharedPropResources() { return [...matCache.values(), ...texCache.values()]; }
 function cachedTex(key, make) { let t = texCache.get(key); if (!t) { t = make(); texCache.set(key, t); } return t; }
 
+/** [EXPAND] extra builders (props2.js) register here; helpers are shared so they match this file's style. */
+export function registerProps(b) { Object.assign(BUILDERS, b); }
+export const PROP_HELPERS = { M: (...a) => M(...a), box: (...a) => box(...a), cyl: (...a) => cyl(...a), canvasTex: (...a) => canvasTex(...a), cachedTex: (...a) => cachedTex(...a) };
+
 const BUILDERS = {
   clock(THREE) {
     const g = new THREE.Group();

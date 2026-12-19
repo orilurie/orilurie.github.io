@@ -1,14 +1,14 @@
 // "מי עשה את זה?" – shell / UI [UI]
 // Screens: start → level map (by area) → game (3D board + suspect cards) → win.
 // Wires mystery-scene.js (3D, or the 2D DOM fallback below) and mystery-logic.js (rules, checker, hints).
-import { LEVELS } from './mystery/levels.js?v=62';
+import { AREAS as LEVEL_AREAS, ORDER, BY_ID, loadLevel as fetchLevel } from './mystery/levels.js?v=63';   // [EXPAND] index + per-chunk loader
 import {
   check, deduce, clueText, thiefOf, itemInfo, itemName, roomName, treasureCardText,
   CLUE_HELP, FURNITURE, TREASURES,
-} from './mystery-logic.js?v=62';
-import { CHARACTERS, SFX, MUSIC, AREA_STYLE } from './mystery/manifest.js?v=62';
+} from './mystery-logic.js?v=63';
+import { CHARACTERS, SFX, MUSIC, AREA_STYLE } from './mystery/manifest.js?v=63';
 
-export const VERSION = 62;
+export const VERSION = 63;
 const params = new URLSearchParams(location.search);
 const debugOn = params.get('debug') === '1';
 
@@ -38,14 +38,31 @@ const AREA_UI = {
   grandma: { emoji: '🏡', a1: '#ffb46b', a2: '#d9573b', sub: 'בית חמים, עוגיות וסודות' },
   forest: { emoji: '🏰', a1: '#62b874', a2: '#24603f', sub: 'אחוזה עתיקה בלב היער' },
   beach: { emoji: '🏖️', a1: '#4cc8f0', a2: '#1d6fc4', sub: 'בית קיץ על החוף' },
+  // [EXPAND]
+  camp: { emoji: '🏕️', a1: '#8bd36b', a2: '#2f7d4f', sub: 'אוהלים, מדורה ואגם' },
+  farm: { emoji: '🐔', a1: '#ffc861', a2: '#c26a24', sub: 'תרנגולות, דלעות ותירס' },
+  restaurant: { emoji: '🍝', a1: '#ff9a8b', a2: '#b8394d', sub: 'מטבח עמוס ושפים מסתוריים' },
+  museum: { emoji: '🏛️', a1: '#a9bbd6', a2: '#4b5873', sub: 'דינוזאורים, פסלים ואוצרות' },
+  ship: { emoji: '🏴‍☠️', a1: '#5fd0e6', a2: '#1b5f8c', sub: 'יו־הו! אוצר על הסיפון' },
+  castle: { emoji: '👑', a1: '#b49be8', a2: '#4d3a8f', sub: 'אבירים, מלכות וכס זהב' },
+  space: { emoji: '🚀', a1: '#6a7bd8', a2: '#151a52', sub: 'תעלומה בין הכוכבים' },
 };
-const SOON = ['❄️ טירת השלג', '🎪 הקרקס', '🚀 תחנת החלל', '🏴‍☠️ ספינת הפיראטים', '🏫 בית הספר', '🎡 לונה פארק'];
-const TREASURE_EMOJI = { cake: '🎂', cookies: '🍪', crown: '👑', diamond: '💎', pearl: '🦪', shell: '🐚', chest: '💰' };
+const AREA_KEYS = LEVEL_AREAS.map(a => a.key);
+const UNLOCK_NEED = 10;   // solved cases in an area that open the next one
+const TREASURE_EMOJI = { cake: '🎂', cookies: '🍪', crown: '👑', diamond: '💎', pearl: '🦪', shell: '🐚', chest: '💰',
+  teapot: '🫖', candlestick: '🕯️', starfish: '⭐', medal: '🏅', compass: '🧭', lantern: '🏮', goldegg: '🥚', honey: '🍯', bell: '🔔',
+  recipe: '📜', pie: '🥧', cupcake: '🧁', mask: '🎭', dinoegg: '🥚', emerald: '💚', map: '🗺️', coins: '💰', spyglass: '🔭',
+  scepter: '🪄', chalice: '🏆', key: '🔑', crystal: '🔮', moonrock: '🌑', helmet: '🧑‍🚀' };
 const FURN_EMOJI = {
   table: '🍽️', desk: '🖋️', plant: '🪴', bookshelf: '📚', tv: '📺', fridge: '🧊', oven: '♨️', sink: '🚰', bathtub: '🛁',
   wardrobe: '🚪', dresser: '🗄️', barrel: '🛢️', crate: '📦', chest: '🧰', clock: '🕰️', tree: '🌳', flowerbed: '🌷',
   sewing: '🧵', piano: '🎹', statue: '🗿', armor: '🛡️', globe: '🌍', harp: '🎼', fireplace: '🔥', umbrella: '⛱️',
   sandcastle: '🏰', palm: '🌴', surfboard: '🏄', boat: '⛵', toybox: '🧸',
+  tent: '⛺', campfire: '🔥', canoe: '🛶', rock: '🪨', pine: '🌲', logpile: '🪵', target: '🎯', hay: '🌾', pumpkin: '🎃', well: '⛲',
+  wheelbarrow: '🛒', trough: '🪣', corn: '🌽', chicken: '🐔', counter: '🧾', pot: '🍲', shelf: '🗄️', dessertcart: '🍰', column: '🏛️',
+  dino: '🦕', vitrine: '🏺', painting: '🖼️', obelisk: '🗼', vase: '🏺', weapons: '⚔️', cannon: '💣', wheel: '☸️', mast: '⛵', ropes: '🪢',
+  anchor: '⚓', torch: '🔥', cauldron: '🫕', anvil: '🔨', dummy: '🎎', console: '🖥️', container: '📦', telescope: '🔭', robot: '🤖',
+  log: '🪵', stump: '🪵', sleepingbag: '🛌', sack: '🛍️', stool: '🪑', throne: '👑',
   armchair: '💺', sofa: '🛋️', bed: '🛏️', rug: '', chair: '🪑', bench: '🪑', sunbed: '🏖️', towel: '🧺', hammock: '🪢', rocking: '🪑',
 };
 const areaName = a => (AREA_STYLE[a] && AREA_STYLE[a].name) || a;
@@ -70,13 +87,37 @@ const SET = Object.assign({
 function saveSettings() { SAVE.settings = { ...SET }; persist(); }
 
 const levelRec = id => SAVE.levels[id] || null;
-const isSolved = i => !!(levelRec(LEVELS[i].id) && levelRec(LEVELS[i].id).solved);
-const isUnlocked = i => debugUnlocked || i === 0 || isSolved(i) || isSolved(i - 1);
-const totalStars = () => LEVELS.reduce((a, l) => a + ((levelRec(l.id) || {}).stars || 0), 0);
+// [EXPAND] 1000 levels: i = index into ORDER (play order: area by area). Level objects load per chunk (fetchLevel).
+const isSolved = i => !!(ORDER[i] && levelRec(ORDER[i].id) && levelRec(ORDER[i].id).solved);
+const areaFirst = ai => ORDER.findIndex(o => o.ai === ai);
+const solvedIn = ai => LEVEL_AREAS[ai].ids.reduce((a, id) => a + ((levelRec(id) || {}).solved ? 1 : 0), 0);
+const starsIn = ai => LEVEL_AREAS[ai].ids.reduce((a, id) => a + ((levelRec(id) || {}).stars || 0), 0);
+// an area opens when the previous one has UNLOCK_NEED solved cases (or when something in it is already solved – old saves)
+const areaUnlocked = ai => debugUnlocked || ai === 0 || solvedIn(ai - 1) >= UNLOCK_NEED || solvedIn(ai) > 0;
+// inside an area: the next case opens when one of the two before it is solved (one hard case may be skipped)
+const isUnlocked = i => {
+  const o = ORDER[i]; if (!o) return false;
+  if (debugUnlocked || isSolved(i)) return true;
+  if (!areaUnlocked(o.ai)) return false;
+  return o.j === 0 || isSolved(i - 1) || (o.j >= 2 && isSolved(i - 2));
+};
+const totalStars = () => Object.values(SAVE.levels).reduce((a, r) => a + (r.stars || 0), 0);
+const totalSolved = () => ORDER.reduce((a, o) => a + ((levelRec(o.id) || {}).solved ? 1 : 0), 0);
+const idxOf = id => { const o = BY_ID.get(+id); return o ? ORDER.indexOf(o) : -1; };
+/** where "continue" goes: the board in progress, else the next open case after the last one solved, else the first open one */
 function currentIndex() {
-  for (let i = 0; i < LEVELS.length; i++) if (!isSolved(i) && isUnlocked(i)) return i;
-  return LEVELS.length - 1;
+  if (SAVE.cur) { const i = idxOf(SAVE.cur.id); if (i >= 0 && isUnlocked(i) && !isSolved(i)) return i; }
+  const firstOpenFrom = (from, ai) => { for (let i = from; i < ORDER.length && (ai == null || ORDER[i].ai === ai); i++) if (!isSolved(i) && isUnlocked(i)) return i; return -1; };
+  const last = SAVE.last != null ? idxOf(SAVE.last) : -1;
+  if (last >= 0) {
+    let i = firstOpenFrom(last, ORDER[last].ai); if (i >= 0) return i;
+    i = firstOpenFrom(areaFirst(ORDER[last].ai), ORDER[last].ai); if (i >= 0) return i;
+    for (let ai = ORDER[last].ai + 1; ai < LEVEL_AREAS.length; ai++) if (areaUnlocked(ai)) { i = firstOpenFrom(areaFirst(ai), ai); if (i >= 0) return i; }
+  }
+  const i = firstOpenFrom(0, null);
+  return i >= 0 ? i : ORDER.length - 1;
 }
+const levelNo = i => ORDER[i].j + 1;   // number shown to the player = position inside its area
 let debugUnlocked = debugOn && params.has('unlock');
 
 // ---------------------------------------------------------------- audio
@@ -175,10 +216,12 @@ function route() {
   const h = location.hash;
   const m = /^#play-(\d+)$/.exec(h);
   if (m) {
-    const i = LEVELS.findIndex(l => String(l.id) === m[1]);
+    const i = idxOf(m[1]);
     if (i >= 0 && isUnlocked(i)) { openLevel(i); return; }
-    location.replace('#map'); return;
+    location.replace(i >= 0 ? `#area-${ORDER[i].area}` : '#map'); return;
   }
+  const am = /^#area-(\w+)$/.exec(h);
+  if (am && AREA_KEYS.includes(am[1])) { renderArea(am[1]); show('map'); playMusic('menu'); return; }
   if (h === '#map') { renderMap(); show('map'); playMusic('menu'); return; }
   renderStart(); show('start'); playMusic('menu');
 }
@@ -189,57 +232,96 @@ function go(hash) { if (location.hash === hash) route(); else location.hash = ha
 function renderStart() {
   const cast = ['char4', 'char2', 'char0', 'char3', 'char9'];
   $('#start-cast').innerHTML = cast.map(k => `<img src="${CHARACTERS[k].portrait}" alt="" draggable="false" onerror="this.remove()">`).join('');
-  const solved = LEVELS.filter((_, i) => isSolved(i)).length;
-  $('#start-progress').textContent = solved ? `פתרתם ${solved} מתוך ${LEVELS.length} תעלומות · ⭐ ${totalStars()}` : `${LEVELS.length} תעלומות מחכות לבלש שלנו`;
+  const solved = totalSolved();
+  $('#start-progress').textContent = solved ? `פתרתם ${solved} מתוך ${ORDER.length} תעלומות · ⭐ ${totalStars()}` : `${ORDER.length} תעלומות ב־${LEVEL_AREAS.length} מקומות מחכות לבלש שלנו`;
   $('#btn-play').innerHTML = solved || SAVE.cur ? 'המשיכו לחקור <span aria-hidden="true">🕵️</span>' : 'שחקו <span aria-hidden="true">🕵️</span>';
 }
 $('#btn-play').onclick = () => {
-  const anySolved = LEVELS.some((_, i) => isSolved(i));
-  go(anySolved ? '#map' : `#play-${LEVELS[0].id}`);
+  go(totalSolved() ? '#map' : `#play-${ORDER[0].id}`);
 };
 $('#btn-howto').onclick = () => openHowto();
 $('#btn-settings-start').onclick = () => openSettings();
 if (debugOn) $('#home-start').href = './?debug=1';
 
 // ---------------------------------------------------------------- map
+// [EXPAND] map = chapters (one card per area, locked until the previous area has UNLOCK_NEED solved cases);
+// #area-<key> = that area's 100 cases in a scrollable grid. A "continue" banner jumps to the next open case.
+let mapView = null;   // null = chapters, else area key
+function continueHTML() {
+  const i = currentIndex(), o = ORDER[i]; const ui = AREA_UI[o.area] || {};
+  const label = SAVE.cur && SAVE.cur.id === o.id ? 'המשיכו את התעלומה' : isSolved(i) ? 'שחקו שוב' : 'לתעלומה הבאה';
+  return `<button class="map-continue" type="button" data-go="${o.id}" style="--a1:${ui.a1};--a2:${ui.a2}">
+    <span class="mc-emoji" aria-hidden="true">${ui.emoji || '🕵️'}</span>
+    <span class="mc-txt"><b>${label}</b><small>${esc(areaName(o.area))} · שלב ${o.j + 1}</small></span>
+    <span class="mc-go" aria-hidden="true">🕵️ ←</span></button>`;
+}
 function renderMap() {
+  mapView = null;
+  $('#map-title').textContent = 'מפת התעלומות';
   $('#star-total').textContent = `⭐ ${totalStars()}`;
-  const groups = [];
-  LEVELS.forEach((l, i) => {
-    const g = groups[groups.length - 1];
-    if (g && g.area === l.area) g.idx.push(i); else groups.push({ area: l.area, idx: [i] });
-  });
   const cur = currentIndex();
-  if (SC) preloadSoon(cur); else if (scenePromise) scenePromise.then(() => preloadSoon(cur)).catch(() => {});
-  const html = groups.map(g => {
-    const ui = AREA_UI[g.area] || { emoji: '🏠', a1: '#8a6ad8', a2: '#4b2f99', sub: '' };
-    const got = g.idx.reduce((a, i) => a + ((levelRec(LEVELS[i].id) || {}).stars || 0), 0);
-    const first = LEVELS[g.idx[0]].id, last = LEVELS[g.idx[g.idx.length - 1]].id;
-    const btns = g.idx.map(i => {
-      const l = LEVELS[i], rec = levelRec(l.id) || {}, un = isUnlocked(i);
-      const st = [0, 1, 2].map(k => `<i class="${k < (rec.stars || 0) ? 'on' : ''}">⭐</i>`).join('');
-      return `<button class="lvl${un ? '' : ' locked'}${i === cur && !isSolved(i) ? ' current' : ''}" data-i="${i}" type="button"
-        aria-label="שלב ${l.id}${un ? '' : ' – נעול'}${rec.stars ? `, ${rec.stars} כוכבים` : ''}">${un ? l.id : '🔒'}
-        ${un ? `<span class="lsize">${l.n}×${l.n}</span>` : ''}${rec.solved ? `<span class="lstars">${st}</span>` : ''}</button>`;
-    }).join('');
-    return `<section class="area-block" style="--a1:${ui.a1};--a2:${ui.a2}">
-      <div class="area-head"><span class="area-emoji" aria-hidden="true">${ui.emoji}</span>
-        <div><h3>${esc(areaName(g.area))}</h3><small>${esc(ui.sub)} · <span class="nowrap">שלבים ${first}–${last}</span></small></div>
-        <span class="area-stars">⭐ ${got}/${g.idx.length * 3}</span></div>
-      <div class="area-path">${btns}</div></section>`;
+  preloadSoon(cur);
+  const cards = LEVEL_AREAS.map((a, ai) => {
+    const ui = AREA_UI[a.key] || { emoji: '🏠', a1: '#8a6ad8', a2: '#4b2f99', sub: '' };
+    const n = a.ids.length, done = solvedIn(ai), open = areaUnlocked(ai);
+    const need = ai > 0 ? Math.max(0, UNLOCK_NEED - solvedIn(ai - 1)) : 0;
+    const sizes = [...new Set(a.n)].sort(); const sz = sizes.length > 1 ? `${sizes[0]}×${sizes[0]} עד ${sizes[sizes.length - 1]}×${sizes[sizes.length - 1]}` : `${sizes[0]}×${sizes[0]}`;
+    return `<button class="chapter${open ? '' : ' locked'}${ORDER[cur].ai === ai ? ' here' : ''}" type="button" data-area="${a.key}" style="--a1:${ui.a1};--a2:${ui.a2}"
+      aria-label="${esc(areaName(a.key))}${open ? `, ${done} מתוך ${n} פתורות` : ' – נעול'}">
+      <span class="ch-num">${ai + 1}</span>
+      <span class="ch-emoji" aria-hidden="true">${open ? ui.emoji : '🔒'}</span>
+      <span class="ch-body"><b>${esc(areaName(a.key))}</b>
+        <small>${open ? esc(ui.sub) : `פותרים עוד ${need} ${need === 1 ? 'תעלומה' : 'תעלומות'} ב${esc(areaName(LEVEL_AREAS[ai - 1].key))} כדי לפתוח`}</small>
+        <span class="ch-bar"><i style="width:${Math.round(done / n * 100)}%"></i></span>
+        <small class="ch-meta"><span>${done}/${n} ✔</span><span>⭐ ${starsIn(ai)}/${n * 3}</span><span class="nowrap">${sz}</span></small></span>
+    </button>`;
   }).join('');
-  $('#map-scroll').innerHTML = html + `<div class="area-soon"><b>🗺️ עוד אזורים בדרך!</b>מאות תעלומות חדשות בבתים חדשים – בקרוב.
-    <div class="soon-list">${SOON.map(s => `<span>${s}</span>`).join('')}</div></div>`;
-  const curBtn = $('#map-scroll .lvl.current');
+  $('#map-scroll').innerHTML = continueHTML() + `<div class="chapters">${cards}</div>`;
+  const here = $('#map-scroll .chapter.here');
+  if (here) requestAnimationFrame(() => here.scrollIntoView({ block: 'nearest' }));
+}
+function renderArea(key) {
+  mapView = key;
+  const ai = AREA_KEYS.indexOf(key), a = LEVEL_AREAS[ai];
+  if (!areaUnlocked(ai)) { location.replace('#map'); return; }
+  const ui = AREA_UI[key] || {};
+  $('#map-title').textContent = `${ui.emoji || ''} ${areaName(key)}`;
+  $('#star-total').textContent = `⭐ ${starsIn(ai)}/${a.ids.length * 3}`;
+  const cur = currentIndex();
+  const first = areaFirst(ai);
+  const btns = a.ids.map((id, j) => {
+    const i = first + j, rec = levelRec(id) || {}, un = isUnlocked(i), n = +a.n[j];
+    const st = [0, 1, 2].map(k => `<i class="${k < (rec.stars || 0) ? 'on' : ''}">★</i>`).join('');
+    return `<button class="lvl${un ? '' : ' locked'}${rec.solved ? ' solved' : ''}${i === cur ? ' current' : ''}" data-i="${i}" type="button"
+      aria-label="שלב ${j + 1}${un ? '' : ' – נעול'}${rec.stars ? `, ${rec.stars} כוכבים` : ''}">${un ? j + 1 : '🔒'}
+      ${un ? `<span class="lsize">${n}×${n}</span>` : ''}${rec.solved ? `<span class="lstars">${st}</span>` : ''}</button>`;
+  }).join('');
+  const next = LEVEL_AREAS[ai + 1];
+  const foot = next ? (areaUnlocked(ai + 1) ? `<button class="area-next" type="button" data-area="${next.key}">${(AREA_UI[next.key] || {}).emoji || ''} לאזור הבא: ${esc(areaName(next.key))} ←</button>`
+    : `<p class="area-tip">🔓 עוד ${UNLOCK_NEED - solvedIn(ai)} תעלומות פתורות כאן יפתחו את ${esc(areaName(next.key))}</p>`) : '';
+  $('#map-scroll').innerHTML = `<section class="area-block" style="--a1:${ui.a1};--a2:${ui.a2}">
+      <div class="area-head"><span class="area-emoji" aria-hidden="true">${ui.emoji || '🏠'}</span>
+        <div><h3>${esc(areaName(key))}</h3><small>${esc(ui.sub || '')} · <span class="nowrap">${solvedIn(ai)}/${a.ids.length} פתורות</span></small></div></div>
+      <div class="area-grid">${btns}</div></section>${foot}`;
+  const curBtn = $('#map-scroll .lvl.current') || $('#map-scroll .lvl:not(.solved):not(.locked)');
   if (curBtn) requestAnimationFrame(() => curBtn.scrollIntoView({ block: 'center' }));
+  if (ORDER[cur] && ORDER[cur].ai === ai) preloadSoon(cur);
 }
 $('#map-scroll').addEventListener('click', e => {
+  const c = e.target.closest('[data-go]');
+  if (c) { sfx('select'); go(`#play-${c.dataset.go}`); return; }
+  const ch = e.target.closest('[data-area]');
+  if (ch) {
+    const ai = AREA_KEYS.indexOf(ch.dataset.area);
+    if (!areaUnlocked(ai)) { sfx('error', 0.6); toast(`🔒 פותרים עוד ${UNLOCK_NEED - solvedIn(ai - 1)} תעלומות ב${areaName(AREA_KEYS[ai - 1])} כדי לפתוח`); return; }
+    sfx('select'); go(`#area-${ch.dataset.area}`); return;
+  }
   const b = e.target.closest('.lvl'); if (!b) return;
   const i = +b.dataset.i;
   if (!isUnlocked(i)) { sfx('error', 0.6); toast('קודם פותרים את התעלומה הקודמת 🔒'); return; }
-  sfx('select'); go(`#play-${LEVELS[i].id}`);
+  sfx('select'); go(`#play-${ORDER[i].id}`);
 });
-$('#btn-map-back').onclick = () => go('');
+$('#btn-map-back').onclick = () => go(mapView ? '#map' : '');
 $('#btn-settings-map').onclick = () => openSettings();
 
 // ---------------------------------------------------------------- game state
@@ -257,7 +339,7 @@ function ensureScene() {
     let api = null;
     if (!params.has('2d')) {
       try {
-        const mod = await import('./mystery-scene.js?v=62');
+        const mod = await import('./mystery-scene.js?v=63');
         if (mod.webglAvailable()) api = await mod.createScene(el, { quality: SET.quality, debug: debugOn });
       } catch (err) { console.warn('[mystery] 3D scene unavailable – using the 2D board', err); api = null; }
     }
@@ -281,9 +363,14 @@ const idAt = (r, c) => Object.keys(G.placement).find(id => G.placement[id][0] ==
 const items = () => [...G.level.suspects.map(s => s.id), 'T'];
 
 async function openLevel(i) {
-  const level = LEVELS[i];
   const token = ++G.loadToken;
   show('game');
+  // [EXPAND] the level object comes from its chunk file (cached after the first load)
+  let level = null;
+  if (!(G.level && G.level.id === ORDER[i].id)) { $('#stage-load').classList.remove('gone'); $('#stage-load-text').textContent = 'פותחים את תיק החקירה…'; }
+  try { level = await fetchLevel(ORDER[i].id); } catch (err) { console.warn('[mystery] level chunk failed', err); }
+  if (token !== G.loadToken) return;
+  if (!level) { toast('לא הצלחנו לטעון את התעלומה – בדקו את החיבור 🙏', 'bad', 3500); go('#map'); return; }
   closeHint(); endCoach(true);
   $('#win').hidden = true;
   Object.assign(G, { i, level, placement: {}, marks: new Set(), elim: {}, undo: [], sel: null, hints: 0, time: 0, done: false, lastWrongKey: '' });
@@ -293,7 +380,7 @@ async function openLevel(i) {
     G.placement = SAVE.cur.placement || {}; G.marks = new Set(SAVE.cur.marks || []); G.elim = SAVE.cur.elim || {}; G.hints = SAVE.cur.hints || 0; G.time = SAVE.cur.time || 0;
   }
   setMode('place', true);
-  $('#g-area').textContent = `${(AREA_UI[level.area] || {}).emoji || ''} ${areaName(level.area)} · שלב ${level.id}`;
+  $('#g-area').textContent = `${(AREA_UI[level.area] || {}).emoji || ''} ${areaName(level.area)} · שלב ${levelNo(i)}`;
   $('#g-name').textContent = level.title || 'מי עשה את זה?';
   $('#timer').textContent = fmtTime(G.time);
   renderCards();
@@ -602,7 +689,7 @@ $('#btn-reset').onclick = async () => {
 };
 $('#btn-view').onclick = () => { SC && SC.resetView && SC.resetView(); sfx('toggle', 0.5); };
 $('#btn-hint').onclick = () => { if (coach && !coach.allowTools()) { coachNudge(); return; } giveHint(); };
-$('#btn-game-back').onclick = () => { saveCur(); persist(true); go('#map'); };
+$('#btn-game-back').onclick = () => { saveCur(); persist(true); go(G.level ? `#area-${G.level.area}` : '#map'); };
 $('#btn-help').onclick = () => openHowto();
 $('#btn-settings-game').onclick = () => openSettings();
 
@@ -711,7 +798,10 @@ async function win() {
   const stars = L.tutorial ? 3 : Math.max(1, 3 - G.hints);
   const prev = levelRec(L.id) || {};
   const best = prev.best ? Math.min(prev.best, Math.round(G.time)) : Math.round(G.time);
+  const ai = ORDER[G.i].ai, wasOpen = LEVEL_AREAS[ai + 1] ? areaUnlocked(ai + 1) : true;
   SAVE.levels[L.id] = { solved: true, stars: Math.max(prev.stars || 0, stars), best };
+  SAVE.last = L.id;   // [EXPAND] "continue" picks up after the last solved case
+  const newArea = !wasOpen && areaUnlocked(ai + 1) ? LEVEL_AREAS[ai + 1].key : null;
   if (L.tutorial) SAVE.tutDone = true;
   SAVE.cur = null; persist(true);
   updateTools();
@@ -734,8 +824,9 @@ async function win() {
   const tip = $('#win-tip');
   if (L.tutorial) { tip.hidden = false; tip.textContent = '🕵️ זכרו: הגנב הוא תמיד החשוד היחיד שהיה לבד עם האוצר באותו חדר. עכשיו אתם בלשים אמיתיים!'; }
   else tip.hidden = true;
-  const hasNext = G.i + 1 < LEVELS.length;
+  const hasNext = G.i + 1 < ORDER.length && ORDER[G.i + 1].ai === ai;   // next case in the same area
   $('#win-next').textContent = hasNext ? 'לתעלומה הבאה ←' : 'לכל התעלומות 🗺️';
+  if (newArea) setTimeout(() => toast(`🎉 נפתח מקום חדש: ${(AREA_UI[newArea] || {}).emoji || ''} ${areaName(newArea)}!`, 'good', 4200), 1200);
   $('#win-map').hidden = !hasNext;       // on the last level the main button already goes to the map
   const starEls = $$('#win-stars i');
   starEls.forEach(s => s.classList.remove('on'));
@@ -744,15 +835,26 @@ async function win() {
   for (let k = 0; k < stars; k++) { await wait(380); starEls[k].classList.add('on'); sfx('star', 0.9, 1 + k * 0.12); }
 }
 // warm up the models of a level we're probably about to open (map screen / after a win)
-function preloadSoon(i) { const lv = LEVELS[i]; if (!lv) return; setTimeout(() => { if (SC && SC.preloadLevel) SC.preloadLevel(lv); }, 400); }
+function preloadSoon(i) {
+  const o = ORDER[i]; if (!o) return;
+  setTimeout(() => {
+    fetchLevel(o.id).then(lv => {
+      if (!lv) return;
+      if (SC && SC.preloadLevel) SC.preloadLevel(lv); else if (scenePromise) scenePromise.then(sc => sc.preloadLevel && sc.preloadLevel(lv)).catch(() => {});
+    }).catch(() => {});
+  }, 400);
+}
 $('#win-next').onclick = () => {
   $('#win').hidden = true;
   const n = G.i + 1;
-  if (n < LEVELS.length) go(`#play-${LEVELS[n].id}`);
-  else { toast('פתרתם את כל התעלומות! עוד בקרוב 🎉', 'good', 3500); go('#map'); }
+  if (n < ORDER.length && ORDER[n].ai === ORDER[G.i].ai) go(`#play-${ORDER[n].id}`);
+  else {
+    const done = solvedIn(ORDER[G.i].ai) === LEVEL_AREAS[ORDER[G.i].ai].ids.length;
+    toast(done ? `סיימתם את כל התעלומות ב${areaName(ORDER[G.i].area)}! 🎉` : 'עוד תעלומות מחכות לכם במפה 🗺️', 'good', 3500); go('#map');
+  }
 };
 $('#win-replay').onclick = () => { $('#win').hidden = true; SAVE.cur = null; openLevel(G.i); };
-$('#win-map').onclick = () => { $('#win').hidden = true; go('#map'); };
+$('#win-map').onclick = () => { $('#win').hidden = true; go(G.level ? `#area-${G.level.area}` : '#map'); };
 
 // ---------------------------------------------------------------- how to play
 function openHowto() {
@@ -776,7 +878,7 @@ function openHowto() {
     <h3>מילון הרמזים</h3><dl>${defs.map(([t, d]) => `<dt>${esc(t)}</dt><dd>${esc(d)}</dd>`).join('')}</dl>
     <p style="text-align:center;margin-top:14px"><button class="pill gold" id="howto-tut" type="button">🎓 הדרכה מודרכת (שלב 1)</button></p>`;
   $('#howto').hidden = false;
-  $('#howto-tut').onclick = () => { $('#howto').hidden = true; SAVE.tutDone = false; if (SAVE.cur && SAVE.cur.id === LEVELS[0].id) SAVE.cur = null; persist(); if (location.hash === `#play-${LEVELS[0].id}`) openLevel(0); else go(`#play-${LEVELS[0].id}`); };
+  $('#howto-tut').onclick = () => { $('#howto').hidden = true; SAVE.tutDone = false; if (SAVE.cur && SAVE.cur.id === ORDER[0].id) SAVE.cur = null; persist(); if (location.hash === `#play-${ORDER[0].id}`) openLevel(0); else go(`#play-${ORDER[0].id}`); };
 }
 $('#howto-close').onclick = $('#howto-x').onclick = () => { $('#howto').hidden = true; };
 
@@ -1025,9 +1127,9 @@ function createFallback(container) {
 // ---------------------------------------------------------------- debug
 if (debugOn) {
   window.__mystery = {
-    VERSION, LEVELS, G, SET, get SAVE() { return SAVE; }, get scene() { return SC; },
+    VERSION, ORDER, LEVEL_AREAS, fetchLevel, G, SET, get SAVE() { return SAVE; }, get scene() { return SC; },
     jump(n) { debugUnlocked = true; go(`#play-${n}`); },
-    unlockAll() { debugUnlocked = true; renderMap(); },
+    unlockAll() { debugUnlocked = true; if (mapView) renderArea(mapView); else renderMap(); },
     showSolution() { if (!G.level) return; SC.highlightCells(Object.values(G.level.solution), 'ok'); return G.level.solution; },
     solve(leaveOne = false) {
       if (!G.level) return;

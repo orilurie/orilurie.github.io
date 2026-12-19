@@ -1,9 +1,9 @@
 // "ניצנוץ" – talking unicorn: shell / UI [SHELL]
 // Screens: start (unlocks audio + asks for the mic) → main view (full-screen scene, bars, sheets).
 // Wires unicorn-scene.js (rendering) and unicorn-voice.js (mic → funny voice), plays the SFX, records clips.
-import { createVoice, pickRecorderMime } from './unicorn-voice.js?v=62';
+import { createVoice, pickRecorderMime } from './unicorn-voice.js?v=63';
 
-export const VERSION = 62;
+export const VERSION = 63;
 const params = new URLSearchParams(location.search);
 const debugOn = params.get('debug') === '1';
 

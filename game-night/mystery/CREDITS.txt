@@ -25,6 +25,17 @@ Models were converted to glTF, merged, recoloured and compressed (meshopt, webp 
 - Procedural props (mystery/props.js: clock, piano, harp, globe, umbrella, sandcastle, diamond,
   pearl, shell, cookie jar, ...) were written for this game.
 
+- Kay Lousberg – KayKit asset packs (CC0)  (kaylousberg.com, github.com/KayKit-Game-Assets)
+  Restaurant Bits, Dungeon Remastered, Halloween Bits, Furniture Bits, Space Base Bits,
+  Medieval Hexagon Pack, City Builder Bits
+  -> models/area-*.glb (camp, farm, restaurant, museum, ship, castle, space areas)
+- Kenney – Nature Kit, Pirate Kit, Food Kit (CC0)  (kenney.nl) -> also models/area-*.glb
+- Quaternius – Fantasy Props MegaKit (CC0) -> also models/area-castle.glb, area-museum.glb
+- Quaternius – Ultimate Animated Character Pack (CC0) -> models/chars/{lili,adi,galit,tzipi,arie,yael,odi,
+  alon,orit,elfi,boaz,chen,chiko,tomer,nir,lea}.glb (merged per material, recoloured)
+- Procedural props for the new areas (mystery/props2.js: hay, trough, chicken, dinosaur skeleton,
+  vitrine, ship wheel, anchor, telescope, robot, crystal, moon rock, ...) were written for this game.
+
 SOUND EFFECTS
 - Kenney – Interface Sounds (CC0)  (kenney.nl)
   -> sfx/x, remove, undo, select, hint, error, caught, star, drop, toggle
@@ -39,6 +50,14 @@ MUSIC
   cozy-puzzle-in-game-1 -> music/beach.mp3
   cozy-puzzle-stage-select -> music/mansion.mp3
   cozy-puzzle-title -> music/menu.mp3
+- All CC0, opengameart.org (converted to mono mp3, loudness normalised):
+  "A Small Fire Will Do (Calming Loop)" by Trex0n  https://opengameart.org/content/a-small-fire-will-do-calming-loop -> music/camp.mp3
+  "Apple Cider" by Zane Little Music  https://opengameart.org/content/apple-cider -> music/farm.mp3
+  "Bossa Town" by KarateStudios  https://opengameart.org/content/bossa-town -> music/restaurant.mp3
+  "Detective Cucumber" by ARoachIFoundOnMyPillow  https://opengameart.org/content/detective-cucumber -> music/museum.mp3
+  "Pirate Game Tune" by Tozan  https://opengameart.org/content/pirate-game-tune -> music/ship.mp3
+  "Medieval: King's Feast" by RandomMind  https://opengameart.org/content/medieval-kings-feast -> music/castle.mp3
+  "Another space background track" by yd  https://opengameart.org/content/another-space-background-track -> music/space.mp3
 
 CHARACTER PORTRAITS
 - portraits/*.webp were rendered from the character models above.

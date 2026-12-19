@@ -17,8 +17,9 @@
 //   api.project(r,c) → {x,y} px in the container (tutorial arrows)    api.cellAt(clientX, clientY) → [r,c]|null
 //   api.setLabels(bool)  api.resetView()  api.resize()  api.setQuality(q)  api.destroy()
 //   api.renderPortrait(charKey, size) → Promise<dataURL>   (fallback if a portrait file is missing)
-import { MODELS, CHAR_SCALE, ANIMS, CHARACTERS, FURNITURE_MODELS, TREASURE_MODELS, AREA_STYLE, DEFAULT_FLOOR } from './mystery/manifest.js?v=62';
-import { buildProp, sharedPropResources } from './mystery/props.js?v=62';
+import { MODELS, CHAR_SCALE, ANIMS, CHARACTERS, FURNITURE_MODELS, TREASURE_MODELS, AREA_STYLE, DEFAULT_FLOOR } from './mystery/manifest.js?v=63';
+import { buildProp, sharedPropResources } from './mystery/props.js?v=63';
+import './mystery/props2.js?v=63';   // [EXPAND] extra procedural props (registers into props.js)
 
 const CDN = 'https://cdn.jsdelivr.net/npm/three@0.160.0/';
 
@@ -118,6 +119,23 @@ export async function createScene(container, opts = {}) {
     for (const c of g.animations) clips[c.name] = c;
     return clips;
   });
+  // [EXPAND] per-area furniture GLBs, loaded on first use and merged into the furniture node map
+  const areaFurn = new Map();
+  function loadAreaFurn(key) {
+    const st = AREA_STYLE[key];
+    if (!st || !st.glb) return Promise.resolve(null);
+    if (!areaFurn.has(key)) {
+      const p = Promise.all([furnPromise, loader.loadAsync(MODELS.area(key))]).then(([map, g]) => {
+        markShared(g.scene);
+        g.scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; const m = o.material; if (m) { m.envMapIntensity = m.metalness > 0.3 ? 0.8 : 0.22; m.userData.envSet = true; } } });
+        for (const n of [...g.scene.children]) map.set(n.name, n);
+        return map;
+      });
+      p.catch(() => areaFurn.delete(key));
+      areaFurn.set(key, p);
+    }
+    return areaFurn.get(key);
+  }
   const charCache = new Map();
   function loadChar(model) {
     if (!charCache.has(model)) {
@@ -210,6 +228,15 @@ export async function createScene(container, opts = {}) {
           noise(x, w, h, 0.1, 1200, r);
           break;
         }
+        case 'metal': {   // [EXPAND] riveted deck plates (space station)
+          x.fillStyle = a; x.fillRect(0, 0, w, h);
+          const gr2 = x.createLinearGradient(0, 0, w, h); gr2.addColorStop(0, 'rgba(255,255,255,.18)'); gr2.addColorStop(1, 'rgba(0,0,0,.12)'); x.fillStyle = gr2; x.fillRect(0, 0, w, h);
+          x.fillStyle = b; x.fillRect(w / 2 - 2, 0, 4, h); x.fillRect(0, h / 2 - 2, w, 4);
+          x.fillStyle = 'rgba(0,0,0,.28)'; for (const px of [16, w / 2 - 14, w / 2 + 14, w - 16]) for (const py of [16, h / 2 - 14, h / 2 + 14, h - 16]) { x.beginPath(); x.arc(px, py, 3, 0, 7); x.fill(); }
+          x.strokeStyle = 'rgba(0,0,0,.14)'; x.lineWidth = 6; for (let i = -h; i < w; i += 40) { x.beginPath(); x.moveTo(i + 60, 70); x.lineTo(i + 90, 40); x.stroke(); }
+          noise(x, w, h, 0.05, 600, r);
+          break;
+        }
         case 'water': {
           const gr = x.createLinearGradient(0, 0, w, h); gr.addColorStop(0, a); gr.addColorStop(1, b); x.fillStyle = gr; x.fillRect(0, 0, w, h);
           x.strokeStyle = 'rgba(255,255,255,.45)'; x.lineWidth = 3;
@@ -243,7 +270,8 @@ export async function createScene(container, opts = {}) {
   const dyn = new THREE.Group(); scene.add(dyn);     // characters, treasure, marks, highlights
   const items = new Map();                // id -> item {root, model, mixer, actions, cell, ...}
   const cellFurn = new Map();             // 'r,c' -> {type, def, group, tall, mats}
-  const markMeshes = new Map();           // 'r,c' -> mesh
+  const markMeshes = new Map();           // 'r,c' -> {r, c, y, t, out, auto} (drawn by 2 InstancedMeshes: manual + auto)
+  const xInst = { manual: null, auto: null };
   const hl = {};                          // kind -> Map('r,c' -> mesh)
   const labels = [];
   const ticks = [];                       // per-frame callbacks of procedural props
@@ -360,7 +388,7 @@ export async function createScene(container, opts = {}) {
       disposeDeep(it.root);
     }
     items.clear(); cellFurn.clear(); for (const l of labels) l.el.remove(); labels.length = 0; ticks.length = 0;
-    for (const m of markMeshes.values()) dyn.remove(m); markMeshes.clear();
+    markMeshes.clear(); for (const k of ['manual', 'auto']) if (xInst[k]) { dyn.remove(xInst[k]); xInst[k].dispose(); xInst[k] = null; }
     for (const k in hl) { for (const m of hl[k].values()) { dyn.remove(m); m.material.dispose(); } hl[k].clear(); }
     if (fx.confetti) { scene.remove(fx.confetti.mesh); fx.confetti = null; }
     selectedId = null; busy = null; resetView();
@@ -507,10 +535,33 @@ export async function createScene(container, opts = {}) {
       const fl = st.ground; x.fillStyle = fl.a; x.fillRect(0, 0, w, h);
       const rr = rng(11);
       if (fl.kind === 'sand') { noise(x, w, h, 0.12, 4000, rr); }
+      else if (fl.kind === 'moon') {   // [EXPAND] grey dust with craters
+        noise(x, w, h, 0.14, 5000, rr);
+        for (let i = 0; i < 9; i++) { const cx = rr() * w, cy = rr() * h, cr = 6 + rr() * 18; x.fillStyle = fl.b; x.beginPath(); x.arc(cx, cy, cr, 0, 7); x.fill(); x.strokeStyle = 'rgba(255,255,255,.35)'; x.lineWidth = 2; x.beginPath(); x.arc(cx + 1, cy + 1, cr, Math.PI * 0.1, Math.PI * 0.9); x.stroke(); }
+      } else if (fl.kind === 'stone') {   // [EXPAND] paving
+        for (let yy = 0; yy < h; yy += 32) for (let xx = (yy / 32) % 2 ? -16 : 0; xx < w; xx += 32) { x.fillStyle = rr() < 0.5 ? fl.a : fl.b; x.fillRect(xx + 1, yy + 1, 30, 30); }
+        noise(x, w, h, 0.06, 1500, rr);
+      } else if (fl.kind === 'ocean') {
+        x.strokeStyle = 'rgba(255,255,255,.3)'; x.lineWidth = 3;
+        for (let i = 0; i < 22; i++) { const cx = rr() * w, cy = rr() * h; x.beginPath(); x.arc(cx, cy, 10 + rr() * 14, Math.PI * 1.1, Math.PI * 1.9); x.stroke(); }
+      }
       else for (let i = 0; i < 900; i++) { x.fillStyle = rr() < 0.6 ? fl.b : 'rgba(255,255,255,.1)'; x.fillRect(rr() * w, rr() * h, 2, 4 + rr() * 4); }
     }, true);
     groundTex.repeat.set(14, 14);
-    const ground = new THREE.Mesh(new THREE.CircleGeometry(40, 48), new THREE.MeshStandardMaterial({ map: groundTex, roughness: 1 }));
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(40, 48), new THREE.MeshStandardMaterial({ map: groundTex, roughness: st.ocean ? 0.3 : 1, metalness: st.ocean ? 0.05 : 0 }));
+    if (st.ocean) ticks.push((t) => { groundTex.offset.set(t * 0.012, Math.sin(t * 0.4) * 0.03); });
+    // [EXPAND] night sky with stars (space)
+    if (st.stars) {
+      const n = 600, pos = new Float32Array(n * 3), sr = rng(99);
+      for (let i = 0; i < n; i++) { const a = sr() * Math.PI * 2, e = 0.05 + sr() * 1.2, d = 60; pos[i * 3] = Math.cos(a) * Math.cos(e) * d; pos[i * 3 + 1] = Math.sin(e) * d; pos[i * 3 + 2] = Math.sin(a) * Math.cos(e) * d; }
+      const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      const stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: '#ffffff', size: 0.35, sizeAttenuation: true, fog: false, transparent: true, opacity: 0.9 }));
+      stars.userData.ownGeo = stars.userData.ownMat = true; group.add(stars);
+      const planet = new THREE.Mesh(new THREE.SphereGeometry(5, 24, 16), new THREE.MeshBasicMaterial({ color: '#6fa8ff', fog: false }));
+      planet.position.set(-26, 16, -40); planet.userData.ownGeo = planet.userData.ownMat = true; group.add(planet);
+      const ringM = new THREE.Mesh(new THREE.RingGeometry(6.5, 9, 40), new THREE.MeshBasicMaterial({ color: '#c9b6ff', side: THREE.DoubleSide, transparent: true, opacity: 0.6, fog: false }));
+      ringM.position.copy(planet.position); ringM.rotation.set(1.2, 0.3, 0); ringM.userData.ownGeo = ringM.userData.ownMat = true; group.add(ringM);
+    }
     ground.rotation.x = -Math.PI / 2; ground.position.y = -0.26; ground.receiveShadow = true;
     ground.userData.ownGeo = ground.userData.ownMat = true;
     group.add(ground);
@@ -555,7 +606,8 @@ export async function createScene(container, opts = {}) {
   }
 
   async function loadLevel(lv, area) {
-    const [furn, clips] = await Promise.all([furnPromise, animPromise]);
+    const areaK = (typeof area === 'string' ? area : area && area.key) || lv.area || 'grandma';
+    const [furn, clips] = await Promise.all([furnPromise, animPromise, loadAreaFurn(areaK).catch((e) => console.warn('[mystery] area models', e))]);
     FURN = furn; CLIPS = clips;
     if (document.fonts && document.fonts.load) { try { await Promise.race([document.fonts.load('800 40px Rubik'), new Promise((r) => setTimeout(r, 1200))]); } catch {} }
     clearLevel();
@@ -620,7 +672,10 @@ export async function createScene(container, opts = {}) {
   }
   function recolorRug(g, i) {
     // no saturated reds: red is reserved for ✕ marks and errors
-    const cols = { grandma: ['#7f9c6a', '#7aa6c2', '#d9a441'], forest: ['#4f7a5a', '#355c7d', '#6c5b7b'], beach: ['#4fb3bf', '#f6a04d', '#9b7fd1'] }[areaKey] || ['#7aa6c2'];
+    const cols = { grandma: ['#7f9c6a', '#7aa6c2', '#d9a441'], forest: ['#4f7a5a', '#355c7d', '#6c5b7b'], beach: ['#4fb3bf', '#f6a04d', '#9b7fd1'],
+      camp: ['#6b8e4e', '#3f7fbf', '#d9a441'], farm: ['#c9a24a', '#7aa6c2', '#6b8e4e'], restaurant: ['#d9a441', '#4f7a5a', '#355c7d'],
+      museum: ['#355c7d', '#6c5b7b', '#4f7a5a'], ship: ['#355c7d', '#d9a441', '#4f7a5a'], castle: ['#6c3fa0', '#355c7d', '#c9a24a'],
+      space: ['#3f51b5', '#00897b', '#6c5b7b'] }[areaKey] || ['#7aa6c2'];
     const col = new THREE.Color(cols[i % cols.length]);
     g.traverse((o) => {
       if (o.isMesh && o.material && /carpet/i.test(o.material.name)) {
@@ -846,15 +901,33 @@ export async function createScene(container, opts = {}) {
 
   // ------------------------------------------------------------------ X marks
   let xGeo = null;
-  function makeX(auto) {
+  // [EXPAND] all ✕ marks are drawn with two InstancedMeshes (manual red / auto grey) → 2 draw calls even on 8x8 boards.
+  function xMesh(auto) {
+    const k = auto ? 'auto' : 'manual';
+    if (xInst[k] && xInst[k].count !== undefined && xInst[k].userData.cap >= N * N) return xInst[k];
     if (!xGeo) {
       const a = new THREE.BoxGeometry(0.42, 0.03, 0.085); a.rotateY(Math.PI / 4);
       const b = new THREE.BoxGeometry(0.42, 0.03, 0.085); b.rotateY(-Math.PI / 4);
       xGeo = mergeGeos([a, b]);
     }
-    const m = new THREE.Mesh(xGeo, xMaterial(auto));
-    m.castShadow = false;
+    if (xInst[k]) { dyn.remove(xInst[k]); xInst[k].dispose(); }
+    const m = new THREE.InstancedMesh(xGeo, xMaterial(auto), N * N);
+    m.userData.cap = N * N; m.count = 0; m.castShadow = false; m.frustumCulled = false; m.renderOrder = auto ? 1 : 0;
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    dyn.add(m); xInst[k] = m;
     return m;
+  }
+  const _xm = new THREE.Matrix4(), _xq = new THREE.Quaternion(), _xp = new THREE.Vector3(), _xs = new THREE.Vector3();
+  function drawMarks() {
+    const mm = markMeshes.size ? xMesh(false) : xInst.manual, am = markMeshes.size ? xMesh(true) : xInst.auto;
+    let im = 0, ia = 0;
+    for (const rec of markMeshes.values()) {
+      const s = Math.max(0.001, rec.out ? 1 - rec.t : easeOutBack(rec.t));
+      _xp.set(cellX(rec.c), rec.y, cellZ(rec.r)); _xs.set(s, s, s); _xm.compose(_xp, _xq, _xs);
+      if (rec.auto) am.setMatrixAt(ia++, _xm); else mm.setMatrixAt(im++, _xm);
+    }
+    if (mm) { mm.count = im; mm.instanceMatrix.needsUpdate = true; }
+    if (am) { am.count = ia; am.instanceMatrix.needsUpdate = true; }
   }
   let xMat = null, xAutoMat = null;
   // manual ✕ = the player's own (red); auto ✕ (row/col of a placed piece) = lighter, see-through grey
@@ -879,31 +952,33 @@ export async function createScene(container, opts = {}) {
     const want = new Set(marks ? [...marks].map(norm) : []);
     const auto = new Set(autoMarks ? [...autoMarks].map(norm).filter((k) => !want.has(k)) : []);
     for (const k of auto) want.add(k);
-    for (const [k, m] of markMeshes) if (!want.has(k)) { m.userData.out = true; m.userData.t = 0; }
+    for (const [k, m] of markMeshes) if (!want.has(k) && !m.out) { m.out = true; m.t = 0; }
     for (const k of want) {
       const isAuto = auto.has(k);
       const ex = markMeshes.get(k);
       if (ex) {
-        if (ex.userData.out) { ex.userData.out = false; ex.userData.t = 0; }
-        if (ex.userData.auto !== isAuto) { ex.material = xMaterial(isAuto); ex.userData.auto = isAuto; ex.renderOrder = isAuto ? 1 : 0; }
+        if (ex.out) { ex.out = false; ex.t = 0; }
+        ex.auto = isAuto;
         continue;
       }
       const [r, c] = k.split(',').map(Number);
       if (!(r >= 0 && r < N && c >= 0 && c < N)) continue;
-      const m = makeX(isAuto);
       const f = furnAt(r, c);
-      const y = f && f.def.seat ? f.def.seat + 0.03 : f ? 0.02 : 0.02;
-      m.position.set(cellX(c), y, cellZ(r)); m.userData = { t: 0, out: false, key: k, auto: isAuto }; m.renderOrder = isAuto ? 1 : 0;
-      m.scale.setScalar(0.001);
-      dyn.add(m); markMeshes.set(k, m);
+      const y = f && f.def.seat ? f.def.seat + 0.03 : 0.02;
+      markMeshes.set(k, { r, c, y, t: 0, out: false, auto: isAuto });
     }
+    drawMarks();
   }
   function updateMarks(dt) {
+    if (!markMeshes.size && !(xInst.manual && xInst.manual.count) && !(xInst.auto && xInst.auto.count)) return;
+    let moving = false;
     for (const [k, m] of markMeshes) {
-      m.userData.t = Math.min(1, m.userData.t + dt / (m.userData.out ? 0.15 : 0.28));
-      if (m.userData.out) { m.scale.setScalar(Math.max(0.001, 1 - m.userData.t)); if (m.userData.t >= 1) { dyn.remove(m); markMeshes.delete(k); } }
-      else m.scale.setScalar(Math.max(0.001, easeOutBack(m.userData.t)));
+      if (m.t >= 1 && !m.out) continue;
+      moving = true;
+      m.t = Math.min(1, m.t + dt / (m.out ? 0.15 : 0.28));
+      if (m.out && m.t >= 1) markMeshes.delete(k);
     }
+    if (moving || !markMeshes.size) drawMarks();
   }
 
   // ------------------------------------------------------------------ highlights
@@ -1224,7 +1299,7 @@ export async function createScene(container, opts = {}) {
     preloadLevel(lv) {
       if (!lv) return Promise.resolve();
       const models = (lv.suspects || []).map((x) => (CHARACTERS[x.charKey] || CHARACTERS.char0).model);
-      return Promise.all([furnPromise, animPromise, ...models.map((m) => loadChar(m).catch(() => null))]).catch(() => null);
+      return Promise.all([furnPromise, animPromise, loadAreaFurn(lv.area).catch(() => null), ...models.map((m) => loadChar(m).catch(() => null))]).catch(() => null);
     },
     setPlacement: (m) => { setPlacement(m); },
     setMarks,
