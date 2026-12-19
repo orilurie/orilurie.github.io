@@ -25,7 +25,10 @@ const PORT = args.find(a => /^\d+$/.test(a)) || 8931;
   await p.goto(`http://localhost:${PORT}/game-night/mystery/tools/sprites.html`);
   await p.waitForFunction('window.ready', null, { timeout: 120000 });
   const keep = new Set();
+  // [CLARITY v70] --only=a,b re-renders just those types (no stale-file cleanup)
+  const only = (args.find(a => a.startsWith('--only=')) || '').slice(7).split(',').filter(Boolean);
   for (const type of [...furn].sort()) {
+    if (only.length && !only.includes(type)) { keep.add(`f-${type}.webp`); continue; }
     const r = await p.evaluate(([look]) => window.renderLook('F', look), [LOOKS[type]]);
     const fn = `f-${type}.webp`; keep.add(fn);
     fs.writeFileSync(path.join(OUT, fn), Buffer.from(r.url.split(',')[1], 'base64'));

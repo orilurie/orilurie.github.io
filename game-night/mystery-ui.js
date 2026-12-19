@@ -1,16 +1,16 @@
 // "מי עשה את זה?" – shell / UI [UI]
 // Screens: start → level map (by area) → game (flat top-down board + suspect cards) → win.
 // Wires mystery-board.js (2D board; the old three.js mystery-scene.js is no longer loaded) and mystery-logic.js (rules, checker, hints).
-import { AREAS as LEVEL_AREAS, ORDER, BY_ID, loadLevel as fetchLevel } from './mystery/levels.js?v=69';   // [EXPAND] index + per-chunk loader
+import { AREAS as LEVEL_AREAS, ORDER, BY_ID, loadLevel as fetchLevel } from './mystery/levels.js?v=70';   // [EXPAND] index + per-chunk loader
 import {
   check, deduce, clueText, thiefOf, itemInfo, itemName, roomName, treasureCardText,
   CLUE_HELP, FURNITURE, TREASURES,
-} from './mystery-logic.js?v=69';
-import { CHARACTERS, SFX, MUSIC, AREA_STYLE } from './mystery/manifest.js?v=69';
-import { initCoop } from './mystery-coop.js?v=69';   // [COOP] online "ביחד" mode
-import { createBoard, treasureSprite, furnSprite } from './mystery-board.js?v=69';   // [SIMPLE-UI] flat 2D board
+} from './mystery-logic.js?v=70';
+import { CHARACTERS, SFX, MUSIC, AREA_STYLE } from './mystery/manifest.js?v=70';
+import { initCoop } from './mystery-coop.js?v=70';   // [COOP] online "ביחד" mode
+import { createBoard, treasureSprite, furnSprite } from './mystery-board.js?v=70';   // [SIMPLE-UI] flat 2D board
 
-export const VERSION = 69;
+export const VERSION = 70;
 const params = new URLSearchParams(location.search);
 const debugOn = params.get('debug') === '1';
 
@@ -1112,7 +1112,7 @@ if (debugOn) {
   if (params.has('level')) { debugUnlocked = true; if (!location.hash) history.replaceState(null, '', `#play-${params.get('level')}`); }
   // ?debug=1&coop=c17 – open a level of the CO-OP pool (mystery/coop/, never loaded by the solo game) for testing
   window.__mystery.openCoop = async (id) => {
-    const C = await import('./mystery/coop/index.js?v=69');
+    const C = await import('./mystery/coop/index.js?v=70');
     const lv = await C.loadLevel(id);
     if (!lv) { toast('אין שלב שיתופי ' + id, 'bad'); return null; }
     await openLevel(-1, lv);

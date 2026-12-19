@@ -5,7 +5,7 @@
 //   → hello {cid,name,create} | level {lv} (host) | st {round,p,ready,unl,solved,stars} | name {name} | ping
 //   ← welcome {id,color} | room {code,host,lv,round,players:[{id,name,color,on,p,ready,unl,solved,stars,n}]} | pst {round,…one player} | err {code,m} | pong
 // The UI (mystery-ui.js) calls initCoop(hooks) once and forwards: route(hash), onBoard(), onWin(info), backFromGame().
-import { LIST, loadLevel as loadCoopLevel } from './mystery/coop/index.js?v=69';
+import { LIST, loadLevel as loadCoopLevel } from './mystery/coop/index.js?v=70';
 
 const POOL = LIST;                               // all co-op levels (7×7–9×9), never the solo levels
 const params = new URLSearchParams(location.search);

@@ -19,7 +19,7 @@
 // Art: furniture + treasure sprites pre-rendered from the 3D models (mystery/sprites/*.webp, made offline by mystery/tools/sprites.cjs;
 //   furniture = one 3/4-view icon per type, see mystery/tools/sprite-looks.js),
 // characters = their portrait webp in a round token.
-import { CHARACTERS, ASSET_VERSION } from './mystery/manifest.js?v=69';
+import { CHARACTERS, ASSET_VERSION } from './mystery/manifest.js?v=70';
 
 const V = '?v=' + ASSET_VERSION;
 const key = (r, c) => `${r},${c}`;

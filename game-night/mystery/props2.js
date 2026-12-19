@@ -1,7 +1,7 @@
 // "מי עשה את זה?" – procedural props for the 7 extra areas [EXPAND]
 // Same contract as props.js: each builder returns an Object3D that fits one cell, stands on y=0, faces +z (south).
 // Registered into props.js' builder table (registerProps), so 'proc:<name>' parts in manifest.js just work.
-import { registerProps, PROP_HELPERS } from './props.js?v=69';
+import { registerProps, PROP_HELPERS } from './props.js?v=70';
 
 const { M, box, cyl, canvasTex, cachedTex } = PROP_HELPERS;
 const GOLD = (THREE) => M(THREE, '#f2bf3a', { m: 0.75, r: 0.28, e: '#5a3a00', ei: 0.35 });
@@ -33,6 +33,155 @@ function egg(THREE, mat, spots) {
 }
 
 const B = {
+  // ------------------------------------------------------------ [CLARITY v70] icon-only builders (board sprites, mystery/tools)
+  // Exaggerated shapes so a child names them at 40 px: park bench, tied burlap sack, glass display case.
+  benchicon(THREE) {
+    const g = new THREE.Group();
+    const wood = '#c07a3e', iron = '#3b3634';
+    for (const z of [-0.07, 0.01, 0.09]) g.add(box(THREE, 0.94, 0.035, 0.07, wood, 0, 0.25, z));
+    const back = new THREE.Group();
+    for (const y of [0.1, 0.22]) back.add(box(THREE, 0.94, 0.08, 0.03, wood, 0, y, 0));
+    back.position.set(0, 0.27, -0.15); back.rotation.x = -0.18; g.add(back);
+    for (const x of [-0.4, 0.4]) {
+      g.add(box(THREE, 0.04, 0.25, 0.04, iron, x, 0, 0.11));
+      g.add(box(THREE, 0.04, 0.6, 0.04, iron, x, 0, -0.15));
+      g.add(box(THREE, 0.04, 0.035, 0.32, iron, x, 0.38, -0.01));
+      g.add(box(THREE, 0.04, 0.13, 0.035, iron, x, 0.26, 0.12));
+      g.add(box(THREE, 0.04, 0.03, 0.3, iron, x, 0.04, -0.02));
+    }
+    return g;
+  },
+  sackicon(THREE) {
+    const g = new THREE.Group();
+    const tex = cachedTex('burlap', () => canvasTex(THREE, 64, 64, (x, w, h) => {
+      x.fillStyle = '#a8743c'; x.fillRect(0, 0, w, h);
+      for (let i = 0; i < w; i += 4) { x.fillStyle = 'rgba(60,35,10,.4)'; x.fillRect(i, 0, 1, h); x.fillRect(0, i, w, 1); }
+      for (let i = 0; i < 140; i++) { x.fillStyle = i % 2 ? 'rgba(240,200,140,.35)' : 'rgba(60,35,10,.35)'; x.fillRect(Math.random() * w, Math.random() * h, 2, 1); }
+    }));
+    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95, flatShading: true });
+    const prof = [[0.001, 0], [0.2, 0.005], [0.27, 0.04], [0.29, 0.14], [0.28, 0.3], [0.25, 0.42], [0.17, 0.52], [0.075, 0.58], [0.065, 0.62],
+      [0.12, 0.66], [0.2, 0.74], [0.17, 0.79], [0.1, 0.76], [0.001, 0.72]].map(([r, y]) => new THREE.Vector2(r, y));
+    const bag = new THREE.Mesh(new THREE.LatheGeometry(prof, 7), mat);
+    bag.scale.set(1.15, 1, 0.85); g.add(bag);
+    const rm = M(THREE, '#f3e2b0');
+    const rope = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.03, 6, 12), rm);
+    rope.rotation.x = Math.PI / 2; rope.position.y = 0.61; g.add(rope);
+    for (const [x, rz] of [[0.06, 0.45], [0.12, 0.2]]) { const e = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.2, 5), rm); e.position.set(x, 0.52, 0.09); e.rotation.z = rz; g.add(e); }
+    g.rotation.z = 0.05;
+    return g;
+  },
+  poticon(THREE) {   // steel cooking pot with soup, two handles, lid leaning on it
+    const g = new THREE.Group();
+    const steel = { m: 0.8, r: 0.3 };
+    g.add(cyl(THREE, 0.3, 0.27, 0.42, '#c9d2d8', 16, 0, 0, 0, steel));
+    g.add(cyl(THREE, 0.315, 0.315, 0.03, '#d7dee2', 16, 0, 0.41, 0, steel));
+    g.add(cyl(THREE, 0.29, 0.29, 0.03, '#f07a2a', 16, 0, 0.42, 0, { e: '#5a2000', ei: 0.4 }));
+    for (let i = 0; i < 5; i++) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.04, 6, 4), M(THREE, ['#ffd54f', '#66bb6a', '#fff3e0'][i % 3])); b.position.set(Math.cos(i * 1.3) * 0.15, 0.45, Math.sin(i * 1.3) * 0.15); g.add(b); }
+    for (const x of [-0.36, 0.36]) g.add(box(THREE, 0.1, 0.04, 0.08, '#37474f', x, 0.32));
+    for (let i = 0; i < 3; i++) { const st = new THREE.Mesh(new THREE.SphereGeometry(0.06 - i * 0.012, 6, 4), new THREE.MeshStandardMaterial({ color: '#ffffff', transparent: true, opacity: 0.75 })); st.position.set(0.18 + i * 0.05, 0.58 + i * 0.09, -0.12); g.add(st); }
+    return g;
+  },
+  painticon(THREE) {   // framed picture (sun, hills, sky) standing on a small easel foot
+    const g = new THREE.Group();
+    const tex = cachedTex('paint', () => canvasTex(THREE, 96, 72, (x, w, h) => {
+      x.fillStyle = '#7ec8f0'; x.fillRect(0, 0, w, h);
+      x.fillStyle = '#ffd23f'; x.beginPath(); x.arc(70, 20, 11, 0, 7); x.fill();
+      x.fillStyle = '#4caf50'; x.beginPath(); x.ellipse(30, 78, 50, 34, 0, 0, 7); x.fill();
+      x.fillStyle = '#2e7d32'; x.beginPath(); x.ellipse(82, 84, 44, 30, 0, 0, 7); x.fill();
+      x.fillStyle = '#e53935'; x.fillRect(22, 40, 14, 12); x.fillStyle = '#8d4b2a'; x.beginPath(); x.moveTo(19, 41); x.lineTo(29, 32); x.lineTo(39, 41); x.fill();
+    }));
+    const W = 0.82, H = 0.62, y0 = 0.12;
+    const pic = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.1, H - 0.1), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8 }));
+    pic.position.set(0, y0 + H / 2, 0.021); g.add(pic);
+    g.add(box(THREE, W, H, 0.04, '#7a4a22', 0, y0, 0));
+    const gold = { m: 0.7, r: 0.3 }, f = 0.06;
+    g.add(box(THREE, W, f, 0.06, '#e0a92e', 0, y0, 0.01, gold)); g.add(box(THREE, W, f, 0.06, '#e0a92e', 0, y0 + H - f, 0.01, gold));
+    g.add(box(THREE, f, H, 0.06, '#e0a92e', -W / 2 + f / 2, y0, 0.01, gold)); g.add(box(THREE, f, H, 0.06, '#e0a92e', W / 2 - f / 2, y0, 0.01, gold));
+    for (const x of [-0.28, 0.28]) g.add(box(THREE, 0.05, 0.14, 0.22, '#5d4037', x, 0, -0.02));
+    return g;
+  },
+  bathicon(THREE) {   // white tub full of blue water and foam bubbles, chrome tap, gold feet
+    const g = new THREE.Group();
+    const w = '#fbfbfb', L = 0.92, D = 0.5;
+    g.add(box(THREE, L - 0.04, 0.26, D - 0.04, w, 0, 0.06));
+    g.add(box(THREE, L, 0.05, 0.05, w, 0, 0.3, D / 2 - 0.025)); g.add(box(THREE, L, 0.05, 0.05, w, 0, 0.3, -D / 2 + 0.025));
+    g.add(box(THREE, 0.05, 0.05, D, w, L / 2 - 0.025, 0.3)); g.add(box(THREE, 0.05, 0.05, D, w, -L / 2 + 0.025, 0.3));
+    g.add(box(THREE, L - 0.1, 0.02, D - 0.1, '#29a8e8', 0, 0.3, 0, { r: 0.2 }));
+    for (let i = 0; i < 9; i++) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.045 + (i % 3) * 0.012, 8, 6), M(THREE, '#ffffff', { flat: false })); b.position.set(-0.05 + (i % 5) * 0.08 - 0.12, 0.33, (i < 5 ? -0.07 : 0.07) + (i % 2) * 0.03); g.add(b); }
+    g.add(box(THREE, 0.04, 0.16, 0.04, '#cfd8dc', -L / 2 + 0.06, 0.3, 0, { m: 0.8, r: 0.25 }));
+    g.add(box(THREE, 0.12, 0.03, 0.03, '#cfd8dc', -L / 2 + 0.1, 0.44, 0, { m: 0.8, r: 0.25 }));
+    for (const x of [-0.36, 0.36]) for (const z of [-0.17, 0.17]) g.add(box(THREE, 0.06, 0.07, 0.06, '#e0a92e', x, 0, z, { m: 0.7, r: 0.3 }));
+    return g;
+  },
+  shelficon(THREE) {   // open light-wood shelf with coloured jars and plates (bookshelf = books)
+    const g = new THREE.Group();
+    const wood = '#d39a5c', W = 0.84, H = 0.9, D = 0.3;
+    g.add(box(THREE, W, H, 0.03, '#b07a43', 0, 0, -D / 2));
+    for (const x of [-W / 2, W / 2]) g.add(box(THREE, 0.04, H, D, wood, x, 0, 0));
+    const ys = [0.02, 0.32, 0.6, H - 0.04];
+    for (const y of ys) g.add(box(THREE, W, 0.04, D, wood, 0, y, 0));
+    const cols = ['#e53935', '#fdd835', '#43a047', '#fb8c00', '#8e24aa', '#1e88e5'];
+    [0.06, 0.36].forEach((y, r) => { for (let i = 0; i < 3; i++) { const c = cols[(i + r * 3) % 6], x = -0.26 + i * 0.26;
+      const jar = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 8), M(THREE, c, { flat: false, r: 0.4 })); jar.scale.set(1, 1.05, 1); jar.position.set(x, y + 0.12, 0.02); g.add(jar);
+      g.add(cyl(THREE, 0.07, 0.07, 0.05, '#f5f5f5', 10, x, y + 0.22, 0.02)); } });
+    for (let i = 0; i < 3; i++) { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.02, 14), M(THREE, '#ffffff')); p.rotation.x = Math.PI / 2 - 0.25; p.position.set(-0.24 + i * 0.24, 0.75, -0.06); g.add(p); }
+    return g;
+  },
+  vaseicon(THREE) {   // tall blue-and-white amphora with handles on a low plinth (≠ cooking pot)
+    const g = new THREE.Group();
+    g.add(box(THREE, 0.44, 0.1, 0.44, '#e7dfcf'));
+    const tex = cachedTex('vase', () => canvasTex(THREE, 64, 64, (x, w, h) => {
+      x.fillStyle = '#1f5fae'; x.fillRect(0, 0, w, h);
+      x.fillStyle = '#f4f1e8'; x.fillRect(0, 20, w, 6); x.fillRect(0, 44, w, 4);
+      for (let i = 0; i < 4; i++) { x.beginPath(); x.arc(i * 16 + 8, 35, 4, 0, 7); x.fill(); }
+      x.fillStyle = '#f2bf3a'; x.fillRect(0, 2, w, 3); x.fillRect(0, 58, w, 3);
+    }));
+    const pts = [[0.001, 0], [0.1, 0], [0.11, 0.03], [0.2, 0.18], [0.22, 0.3], [0.17, 0.46], [0.09, 0.56], [0.08, 0.64], [0.13, 0.7], [0.12, 0.72], [0.001, 0.71]].map(([r, y]) => new THREE.Vector2(r, y));
+    const v = new THREE.Mesh(new THREE.LatheGeometry(pts, 16), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.35, metalness: 0.05 }));
+    v.position.y = 0.1; g.add(v);
+    for (const sx of [-1, 1]) { const h = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.02, 6, 10, Math.PI), M(THREE, '#1f5fae')); h.rotation.z = sx * Math.PI / 2; h.position.set(sx * 0.12, 0.68, 0); g.add(h); }
+    return g;
+  },
+  wellicon(THREE) {   // round stone well with blue water, two posts, little red roof, bucket
+    const g = new THREE.Group();
+    const tex = cachedTex('wellstone', () => canvasTex(THREE, 64, 32, (x, w, h) => {
+      x.fillStyle = '#8f8a84'; x.fillRect(0, 0, w, h); x.fillStyle = '#b9b3aa';
+      for (let r = 0; r < 4; r++) for (let c = 0; c < 6; c++) x.fillRect(c * 11 + (r % 2) * 5 + 1, r * 8 + 1, 9, 6);
+    }));
+    tex.wrapS = THREE.RepeatWrapping; tex.repeat.set(3, 1);
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.36, 0.32, 20, 1, true), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9, side: THREE.DoubleSide }));
+    ring.position.y = 0.16; g.add(ring);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.04, 6, 24), M(THREE, '#a39d95')); rim.rotation.x = Math.PI / 2; rim.position.y = 0.32; g.add(rim);
+    g.add(cyl(THREE, 0.32, 0.32, 0.02, '#2b9be0', 20, 0, 0.24, 0, { r: 0.2 }));
+    for (const x of [-0.3, 0.3]) g.add(box(THREE, 0.05, 0.62, 0.05, '#7a4a22', x, 0.3, 0));
+    const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.62, 6), M(THREE, '#5d4037')); axle.rotation.z = Math.PI / 2; axle.position.y = 0.72; g.add(axle);
+    for (const s of [-1, 1]) { const r = box(THREE, 0.78, 0.04, 0.32, '#c0392b', 0, 0, 0); r.position.set(0, 0.9, s * 0.12); r.rotation.x = s * 0.55; g.add(r); }
+    g.add(box(THREE, 0.008, 0.18, 0.008, '#c8b48a', 0, 0.54, 0));
+    g.add(cyl(THREE, 0.06, 0.05, 0.1, '#8d6e63', 8, 0, 0.45, 0));
+    return g;
+  },
+  vitrineicon(THREE, ctx) {
+    const g = new THREE.Group();
+    const wood = '#5d4636', frame = '#2e3b46';
+    g.add(box(THREE, 0.5, 0.24, 0.5, wood));
+    g.add(box(THREE, 0.62, 0.05, 0.62, '#7a5a42', 0, 0.24));
+    const H = 0.6, W = 0.6, y0 = 0.29;
+    g.add(box(THREE, W, 0.02, W, '#e9e4da', 0, y0));
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(W, H, W), new THREE.MeshStandardMaterial({ color: '#6cc4f2', transparent: true, opacity: 0.5, roughness: 0.05, metalness: 0.1, depthWrite: false }));
+    glass.position.y = y0 + H / 2; g.add(glass);
+    const e = 0.04, o = { m: 0.4, r: 0.4 };
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.add(box(THREE, e, H, e, frame, sx * W / 2, y0, sz * W / 2, o));
+    for (const y of [y0, y0 + H - e]) for (const s of [-1, 1]) { g.add(box(THREE, W + e, e, e, frame, 0, y, s * W / 2, o)); g.add(box(THREE, e, e, W + e, frame, s * W / 2, y, 0, o)); }
+    const sm = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.8, depthWrite: false });
+    for (const [x, sx] of [[0.17, 1], [0.24, 0.45]]) { const sh = new THREE.Mesh(new THREE.PlaneGeometry(0.05 * sx, 0.42), sm); sh.position.set(x, y0 + H / 2, W / 2 + 0.003); sh.rotation.z = -0.5; g.add(sh); }
+    const item = (ctx && ctx.item) || 'gold';
+    if (item === 'gold') {
+      const gold = M(THREE, '#f2bf3a', { m: 0.75, r: 0.28, e: '#5a3a00', ei: 0.35 });
+      const pts = [[0.001, 0], [0.13, 0], [0.13, 0.03], [0.04, 0.06], [0.035, 0.18], [0.16, 0.3], [0.18, 0.4], [0.001, 0.38]].map(([r, y]) => new THREE.Vector2(r, y));
+      const cup = new THREE.Mesh(new THREE.LatheGeometry(pts, 12), gold); cup.position.y = y0 + 0.02; g.add(cup);
+    } else { const n = ctx.node && ctx.node(item); if (n) { n.position.set(0, y0 + 0.02, 0); n.scale.multiplyScalar(ctx.s || 1.4); g.add(n); } }
+    return g;
+  },
   // ------------------------------------------------------------ farm
   hay(THREE) {
     const g = new THREE.Group();

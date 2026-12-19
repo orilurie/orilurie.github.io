@@ -9,9 +9,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { MODELS, CHAR_SCALE, FURNITURE_MODELS, TREASURE_MODELS, AREA_STYLE } from './mystery/manifest.js?v=69';
-import { buildProp } from './mystery/props.js?v=69';
-import './mystery/props2.js?v=69';
+import { MODELS, CHAR_SCALE, FURNITURE_MODELS, TREASURE_MODELS, AREA_STYLE } from './mystery/manifest.js?v=70';
+import { buildProp } from './mystery/props.js?v=70';
+import './mystery/props2.js?v=70';
 const SIZE = 256;
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
 renderer.setSize(SIZE, SIZE); renderer.setPixelRatio(1);
@@ -35,7 +35,7 @@ function buildParts(parts, seed) {
   for (const [name, o = {}] of parts) {
     let obj = null;
     if (name === 'proc:armor') { obj = new THREE.Group(); const b = buildProp(THREE, 'pedestal', {}); b.scale.set(.9, .6, .9); obj.add(b); const k = SkeletonUtils.clone(knight); k.scale.setScalar(CHAR_SCALE * 1.05); k.position.y = .13; obj.add(k); }
-    else if (name.startsWith('proc:')) obj = buildProp(THREE, name.slice(5), { node: nodeClone, seed });
+    else if (name.startsWith('proc:')) obj = buildProp(THREE, name.slice(5), { node: nodeClone, seed, ...(o.ctx || {}) });
     else obj = nodeClone(name);
     if (!obj) { console.warn('missing', name); continue; }
     if (o.s) obj.scale.multiplyScalar(o.s); if (o.sy) obj.scale.y *= o.sy; if (o.sx) obj.scale.x *= o.sx; if (o.sz) obj.scale.z *= o.sz; if (o.rx) obj.rotation.x += o.rx;
@@ -112,8 +112,15 @@ window.renderLook = (kind, look) => {
   const m = document.createElement('canvas'); m.width = m.height = inner; const mx = m.getContext('2d'); mx.imageSmoothingQuality = 'high'; mx.drawImage(src, 0, 0, inner, inner);
   const c = document.createElement('canvas'); c.width = c.height = OUT; const x = c.getContext('2d');
   const dark = silhouette(m, look.outline || 'rgba(38,28,22,1)', inner, inner);
-  x.save(); x.filter = 'blur(3px)'; x.globalAlpha = .45; x.drawImage(silhouette(m, '#000', inner, inner), PAD + 1, PAD + 5); x.restore();
+  x.save(); x.filter = 'blur(3px)'; x.globalAlpha = look.hollow ? .3 : .45; x.drawImage(silhouette(m, '#000', inner, inner), PAD + 1, PAD + 5); x.restore();
   const R = look.ow != null ? look.ow : 3.2;
+  if (look.hollow) {  // [CLARITY v70] see-through parts (glass): outline only around the shape, not under it
+    const o = document.createElement('canvas'); o.width = o.height = OUT; const ox = o.getContext('2d');
+    for (let a = 0; a < 16; a++) ox.drawImage(dark, PAD + R * Math.cos(a * Math.PI / 8), PAD + R * Math.sin(a * Math.PI / 8));
+    const k = document.createElement('canvas'); k.width = k.height = inner; const kx = k.getContext('2d'); kx.drawImage(m, 0, 0);
+    const d = kx.getImageData(0, 0, inner, inner); for (let i = 3; i < d.data.length; i += 4) d.data[i] = d.data[i] > 8 ? 255 : 0; kx.putImageData(d, 0, 0);
+    ox.globalCompositeOperation = 'destination-out'; ox.filter = 'blur(1px)'; ox.drawImage(k, PAD, PAD); x.drawImage(o, 0, 0);
+  } else
   for (let a = 0; a < 16; a++) x.drawImage(dark, PAD + R * Math.cos(a * Math.PI / 8), PAD + R * Math.sin(a * Math.PI / 8));
   x.drawImage(m, PAD, PAD);
   return { url: c.toDataURL('image/webp', 0.86) };
