@@ -17,9 +17,9 @@
 //   api.project(r,c) → {x,y} px in the container (tutorial arrows)    api.cellAt(clientX, clientY) → [r,c]|null
 //   api.setLabels(bool)  api.resetView()  api.resize()  api.setQuality(q)  api.destroy()
 //   api.renderPortrait(charKey, size) → Promise<dataURL>   (fallback if a portrait file is missing)
-import { MODELS, CHAR_SCALE, ANIMS, CHARACTERS, FURNITURE_MODELS, TREASURE_MODELS, AREA_STYLE, DEFAULT_FLOOR } from './mystery/manifest.js?v=63';
-import { buildProp, sharedPropResources } from './mystery/props.js?v=63';
-import './mystery/props2.js?v=63';   // [EXPAND] extra procedural props (registers into props.js)
+import { MODELS, CHAR_SCALE, ANIMS, CHARACTERS, FURNITURE_MODELS, TREASURE_MODELS, AREA_STYLE, DEFAULT_FLOOR } from './mystery/manifest.js?v=64';
+import { buildProp, sharedPropResources } from './mystery/props.js?v=64';
+import './mystery/props2.js?v=64';   // [EXPAND] extra procedural props (registers into props.js)
 
 const CDN = 'https://cdn.jsdelivr.net/npm/three@0.160.0/';
 
@@ -288,29 +288,54 @@ export async function createScene(container, opts = {}) {
   // ------------------------------------------------------------------ camera (fit + orbit)
   const view = { yaw: 0, tilt: 0, zoom: 1, tx: 0, tz: 0, cur: null, shake: 0, focus: null };
   // portrait phones: a steeper view so the cells are taller (bigger touch targets); labels are screen-space now
-  const baseTilt = () => { const asp = camera.aspect; return asp < 0.8 ? 64 : asp < 1.3 ? 58 : 52; };
+  // 8×8 / 9×9: a few degrees steeper (taller far cells; the fit is width-bound on phones anyway)
+  const baseTilt = () => { const asp = camera.aspect, big = N >= 9 ? 4 : N >= 8 ? 3 : 0; return (asp < 0.8 ? 64 : asp < 1.3 ? 58 : 52) + big; };
   function viewParams() {
     const tilt = clamp(baseTilt() + view.tilt, 38, 80) * Math.PI / 180;
     const yaw = view.yaw * Math.PI / 180;
     return { tilt, yaw };
   }
-  /** distance that fits the whole board (incl. walls / labels) with a margin, by bisection on projected corners. */
-  function fitDistance(target, tilt, yaw) {
-    const h = N / 2 + 0.3;
-    const pts = [];
-    for (const x of [-h, h]) for (const z of [-h, h]) for (const y of [-0.25, 0.7]) pts.push(new THREE.Vector3(x, y, z));
+  /** distance that fits the whole board (incl. walls) by bisection on its projected bounding box – including room outside
+   *  each board edge for its direction label (למעלה / למטה / ימין / שמאל) – inside the free part of the stage (minus the
+   *  --fit-inset-* CSS vars). The box is then centred in that free area with a screen-space view offset (fitOff), so no
+   *  band of sky is wasted above the board. */
+  let fitOff = { x: 0, y: 0 }, curOff = { x: 0, y: 0 };
+  function fitBox(pts) {
+    const W = Math.max(1, container.clientWidth), H = Math.max(1, container.clientHeight);
     const v = new THREE.Vector3();
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    const add = (x, y) => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); };
+    for (const p of pts) { v.copy(p).project(camera); add((v.x + 1) / 2 * W, (1 - v.y) / 2 * H); }
+    const thick = edgeThick() + 3;
+    for (const e of edgeDefs()) { const a = edgeAnchor(e); add(a.x + a.nx * thick, a.y + a.ny * thick); }
+    return { x0, y0, x1, y1 };
+  }
+  function fitDistance(target, tilt, yaw) {
+    const h = N / 2 + 0.1;
+    const pts = [];
+    for (const x of [-h, h]) for (const z of [-h, h]) for (const y of [-0.12, 0.7]) pts.push(new THREE.Vector3(x, y, z));
+    const W = Math.max(1, container.clientWidth), H = Math.max(1, container.clientHeight);
+    const ins = fitInsets, m = Math.max(3, Math.round(Math.min(W, H) * 0.012));
+    const aw = W - ins.l - ins.r - 2 * m, ah = H - ins.t - ins.b - 2 * m;
+    camera.clearViewOffset();
     let lo = 2, hi = 80;
     for (let i = 0; i < 28; i++) {
       const d = (lo + hi) / 2;
       placeCamera(target, tilt, yaw, d);
       camera.updateMatrixWorld(); camera.updateProjectionMatrix();
-      let ok = true;
-      const mx = 0.965, my = 0.94;
-      for (const p of pts) { v.copy(p).project(camera); if (Math.abs(v.x) > mx || Math.abs(v.y) > my) { ok = false; break; } }
-      if (ok) hi = d; else lo = d;
+      const bx = fitBox(pts);
+      if (bx.x1 - bx.x0 <= aw && bx.y1 - bx.y0 <= ah) hi = d; else lo = d;
     }
+    placeCamera(target, tilt, yaw, hi); camera.updateMatrixWorld();
+    const bx = fitBox(pts);
+    fitOff = { x: (bx.x0 + bx.x1) / 2 - (ins.l + (W - ins.r)) / 2, y: (bx.y0 + bx.y1) / 2 - (ins.t + (H - ins.b)) / 2 };
     return hi;
+  }
+  function applyViewOffset(dt, snap) {
+    const W = Math.max(1, container.clientWidth), H = Math.max(1, container.clientHeight);
+    const tx = view.focus ? 0 : fitOff.x, ty = view.focus ? 0 : fitOff.y;
+    if (snap) { curOff.x = tx; curOff.y = ty; } else { curOff.x = damp(curOff.x, tx, 6, dt); curOff.y = damp(curOff.y, ty, 6, dt); }
+    camera.setViewOffset(W, H, curOff.x, curOff.y, W, H);
   }
   function placeCamera(target, tilt, yaw, d) {
     camera.position.set(target.x + Math.sin(yaw) * Math.cos(tilt) * d, target.y + Math.sin(tilt) * d, target.z + Math.cos(yaw) * Math.cos(tilt) * d);
@@ -332,6 +357,7 @@ export async function createScene(container, opts = {}) {
     const t = camState.target.clone();
     if (view.shake > 0) { const s = view.shake * 0.09; t.x += (Math.random() - 0.5) * s; t.z += (Math.random() - 0.5) * s; view.shake = Math.max(0, view.shake - dt * 2.2); }
     placeCamera(t, camState.tilt, camState.yaw, camState.dist);
+    applyViewOffset(dt, snap);
     // light follows the board size
     const s = N / 2 + 2;
     sun.position.set(-N * 0.35, N * 1.6 + 4, N * 0.9 + 2);
@@ -339,11 +365,20 @@ export async function createScene(container, opts = {}) {
     Object.assign(sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 0.5, far: N * 4 + 20 });
     sun.shadow.camera.updateProjectionMatrix();
   }
+  // parts of the stage covered by the UI (e.g. the bottom sheet's rounded top overlaps it by 12px): CSS vars --fit-inset-*
+  let fitInsets = { t: 0, r: 0, b: 0, l: 0 };
+  function readInsets() {
+    const cs = getComputedStyle(container), v = (k) => parseFloat(cs.getPropertyValue('--fit-inset-' + k)) || 0;
+    fitInsets = { t: v('t'), r: v('r'), b: v('b'), l: v('l') };
+  }
+  const FOV_CUT = { 8: 8, 9: 14 };
   function resize() {
+    readInsets();
     const w = Math.max(1, container.clientWidth), h = Math.max(1, container.clientHeight);
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    camera.fov = w / h < 0.7 ? 36 : 32;
+    // big boards: a longer lens (less perspective) so the far rows are not much smaller than the near ones
+    camera.fov = (w / h < 0.7 ? 36 : 32) - (N >= 9 ? FOV_CUT[9] : N >= 8 ? FOV_CUT[8] : 0);
     camera.updateProjectionMatrix();
     refit();
     updateCamera(0, true);
@@ -501,6 +536,67 @@ export async function createScene(container, opts = {}) {
     tagLayer.appendChild(el);
     labels.push({ el, x: cellX(c) + 0.5 - 0.05, z: cellZ(r) - 0.5 + 0.08, minX: cellX(wide ? c - 1 : c) - 0.5 + 0.05 });
   }
+  // ------------------------------------------------------------------ board-edge direction labels (screen-space HTML)
+  // The direction clues say מעל / מתחת / מימין / משמאל as the board is SEEN: row 0 (far side, -z) is "up", column 0 (-x) is "left".
+  // Each label hugs the middle of its board edge, outside the walls, turned along the edge (so it follows orbit / zoom).
+  const EDGE_TEXT = { top: '▲ למעלה', bottom: '▼ למטה', right: '▲ ימין', left: '▲ שמאל' };
+  const edgeEls = {};
+  const edgeThick = () => (Math.min(container.clientWidth, container.clientHeight) < 520 ? 12 : 14) * 1.3 + 2;
+  function edgeDefs() {
+    const e = N / 2, mid = lerp(0.46, 0.22, 0.5);   // outer wall height at the middle of the side walls
+    return [
+      { k: 'top', pts: [[0, 0.5, -e - 0.06], [0, 0, -e - 0.06]], a: [-e, 0, -e], b: [e, 0, -e], out: [0, 0, -1] },
+      { k: 'bottom', pts: [[0, 0, e + 0.06], [0, 0.18, e + 0.06]], a: [-e, 0, e], b: [e, 0, e], out: [0, 0, 1] },
+      { k: 'right', pts: [[e + 0.06, mid + 0.04, 0], [e + 0.06, 0, 0]], a: [e, 0, -e], b: [e, 0, e], out: [1, 0, 0] },
+      { k: 'left', pts: [[-e - 0.06, mid + 0.04, 0], [-e - 0.06, 0, 0]], a: [-e, 0, e], b: [-e, 0, -e], out: [-1, 0, 0] },
+    ];
+  }
+  const _ev = new THREE.Vector3();
+  function toPx(x, y, z) {
+    _ev.set(x, y, z).project(camera);
+    return { x: (_ev.x + 1) / 2 * container.clientWidth, y: (1 - _ev.y) / 2 * container.clientHeight, behind: _ev.z > 1 };
+  }
+  /** screen anchor of an edge label: the outermost projected point of the edge middle, the outward screen normal and the edge angle */
+  function edgeAnchor(e) {
+    const a = toPx(...e.a), b = toPx(...e.b);
+    let nx = -(b.y - a.y), ny = b.x - a.x;                      // perpendicular to the edge on screen
+    const c0 = toPx(...e.pts[1]), o = toPx(e.pts[1][0] + e.out[0], e.pts[1][1], e.pts[1][2] + e.out[2]);
+    const len = Math.hypot(nx, ny) || 1; nx /= len; ny /= len;
+    if (nx * (o.x - c0.x) + ny * (o.y - c0.y) < 0) { nx = -nx; ny = -ny; }   // make it point away from the board
+    let best = null;
+    for (const p of e.pts) { const q = toPx(...p); const s = q.x * nx + q.y * ny; if (!best || s > best.s) best = { ...q, s }; }
+    return { x: best.x, y: best.y, nx, ny, ang: Math.atan2(b.y - a.y, b.x - a.x), behind: best.behind };
+  }
+  function updateEdges() {
+    if (!N) return;
+    const W = container.clientWidth, H = container.clientHeight;
+    const hide = !!view.focus || !level;
+    const fs = Math.min(W, H) < 520 ? 12 : 14;
+    for (const e of edgeDefs()) {
+      let el = edgeEls[e.k];
+      if (!el) {
+        el = edgeEls[e.k] = document.createElement('span');
+        el.className = 'mys-edge mys-edge-' + e.k; el.dir = 'rtl'; el.textContent = EDGE_TEXT[e.k];
+        el.style.cssText = 'position:absolute;left:0;top:0;white-space:nowrap;pointer-events:none;font:800 12px Rubik,"Segoe UI",Arial,sans-serif;'
+          + 'color:#fff;background:rgba(28,30,58,.72);border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:0 8px;line-height:1.3;'
+          + 'letter-spacing:.2px;box-shadow:0 1px 3px rgba(0,0,0,.3);will-change:transform;transform-origin:50% 50%;';
+        tagLayer.appendChild(el);
+      }
+      if (hide) { if (!el.hidden) el.hidden = true; continue; }
+      const a = edgeAnchor(e);
+      if (el._fs !== fs) { el._fs = fs; el.style.fontSize = fs + 'px'; el._w = el.offsetWidth; el._h = el.offsetHeight; }
+      if (!el._w) { el.hidden = false; el._w = el.offsetWidth; el._h = el.offsetHeight; }
+      // the label's centre sits just outside the edge; it only shows while that board edge is on screen
+      const off = el._h / 2 + 2;
+      const cx = a.x + a.nx * off, cy = a.y + a.ny * off;
+      const vis = !a.behind && a.x > -4 && a.y > -4 && a.x < W + 4 && a.y < H + 4;
+      if (el.hidden === vis) el.hidden = !vis;
+      if (!vis) continue;
+      let ang = a.ang;                                             // keep the text upright-ish (never upside down)
+      if (e.k === 'bottom' || e.k === 'top') { if (ang > Math.PI / 2) ang -= Math.PI; else if (ang < -Math.PI / 2) ang += Math.PI; }
+      el.style.transform = `translate(${Math.round(cx - el._w / 2)}px, ${Math.round(cy - el._h / 2)}px) rotate(${(ang * 180 / Math.PI).toFixed(1)}deg)`;
+    }
+  }
   const tagLayer = document.createElement('div');
   tagLayer.className = 'mys-tags';
   tagLayer.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:1;';
@@ -519,9 +615,25 @@ export async function createScene(container, opts = {}) {
       const cell = Math.abs(_tv.x - _tw.x) / 2 * W;
       const fs = Math.round(clamp(cell * 0.2, 11, 16));
       if (l.fs !== fs) { l.fs = fs; l.el.style.fontSize = fs + 'px'; l.w = l.el.offsetWidth; l.h = l.el.offsetHeight; }
-      // keep labels apart: push this one down below any earlier label it would overlap
-      let x = Math.round(((_tv.x + 1) / 2 * W) - l.w), y = Math.round((1 - _tv.y) / 2 * H);
-      for (const o of placed) if (x < o.x + o.w && x + l.w > o.x && y < o.y + o.h && y + l.h > o.y) y = o.y + o.h + 1;
+      // keep labels apart: try the anchor, then the smallest sideways / downward / upward nudge that clears every earlier
+      // label (sideways first – rooms are wider than a label is tall); fall back to stacking below
+      const x0 = Math.round(((_tv.x + 1) / 2 * W) - l.w), y0 = Math.round((1 - _tv.y) / 2 * H);
+      const hits = (x, y) => placed.some(o => x < o.x + o.w && x + l.w > o.x && y < o.y + o.h && y + l.h > o.y);
+      let x = x0, y = y0;
+      if (hits(x, y)) {
+        const cands = [];
+        for (const o of placed) {
+          cands.push([o.x - l.w - 2, y0], [o.x + o.w + 2, y0], [x0, o.y + o.h + 1], [x0, o.y - l.h - 1]);
+        }
+        let best = null, bd = 1e9;
+        const lim = cell * 1.6;           // never drift more than ~1.5 cells from the room's corner
+        for (const [cx, cy] of cands) {
+          const dd = Math.abs(cx - x0) + Math.abs(cy - y0) * 1.3;
+          if (dd < bd && Math.abs(cx - x0) <= lim + l.w * 0.5 && Math.abs(cy - y0) <= lim && cx >= 0 && cx + l.w <= W && !hits(cx, cy)) { bd = dd; best = [cx, cy]; }
+        }
+        if (best) [x, y] = best;
+        else for (const o of placed) if (x < o.x + o.w && x + l.w > o.x && y < o.y + o.h && y + l.h > o.y) y = o.y + o.h + 1;
+      }
       placed.push({ x, y, w: l.w, h: l.h });
       l.el.style.transform = `translate(${x}px, ${y}px)`;
     }
@@ -1267,6 +1379,7 @@ export async function createScene(container, opts = {}) {
     updateCamera(dt);
     renderer.render(scene, camera);
     updateTags();
+    updateEdges();
   }
 
   applyQuality();

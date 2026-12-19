@@ -1,14 +1,14 @@
 // "מי עשה את זה?" – shell / UI [UI]
 // Screens: start → level map (by area) → game (3D board + suspect cards) → win.
 // Wires mystery-scene.js (3D, or the 2D DOM fallback below) and mystery-logic.js (rules, checker, hints).
-import { AREAS as LEVEL_AREAS, ORDER, BY_ID, loadLevel as fetchLevel } from './mystery/levels.js?v=63';   // [EXPAND] index + per-chunk loader
+import { AREAS as LEVEL_AREAS, ORDER, BY_ID, loadLevel as fetchLevel } from './mystery/levels.js?v=64';   // [EXPAND] index + per-chunk loader
 import {
   check, deduce, clueText, thiefOf, itemInfo, itemName, roomName, treasureCardText,
   CLUE_HELP, FURNITURE, TREASURES,
-} from './mystery-logic.js?v=63';
-import { CHARACTERS, SFX, MUSIC, AREA_STYLE } from './mystery/manifest.js?v=63';
+} from './mystery-logic.js?v=64';
+import { CHARACTERS, SFX, MUSIC, AREA_STYLE } from './mystery/manifest.js?v=64';
 
-export const VERSION = 63;
+export const VERSION = 64;
 const params = new URLSearchParams(location.search);
 const debugOn = params.get('debug') === '1';
 
@@ -339,7 +339,7 @@ function ensureScene() {
     let api = null;
     if (!params.has('2d')) {
       try {
-        const mod = await import('./mystery-scene.js?v=63');
+        const mod = await import('./mystery-scene.js?v=64');
         if (mod.webglAvailable()) api = await mod.createScene(el, { quality: SET.quality, debug: debugOn });
       } catch (err) { console.warn('[mystery] 3D scene unavailable – using the 2D board', err); api = null; }
     }
@@ -355,32 +355,33 @@ function ensureScene() {
 function snapshot() { return { p: JSON.stringify(G.placement), m: [...G.marks], e: JSON.stringify(G.elim || {}) }; }
 function pushUndo() { G.undo.push(snapshot()); if (G.undo.length > 200) G.undo.shift(); updateTools(); }
 function saveCur() {
-  if (!G.level || G.done) return;
+  if (!G.level || G.done || G.coop) return;
   SAVE.cur = { id: G.level.id, placement: G.placement, marks: [...G.marks], elim: G.elim, hints: G.hints, time: Math.round(G.time) };
   persist();
 }
 const idAt = (r, c) => Object.keys(G.placement).find(id => G.placement[id][0] === r && G.placement[id][1] === c) || null;
 const items = () => [...G.level.suspects.map(s => s.id), 'T'];
 
-async function openLevel(i) {
+async function openLevel(i, pre = null) {
   const token = ++G.loadToken;
   show('game');
   // [EXPAND] the level object comes from its chunk file (cached after the first load)
+  // `pre` = a level object given directly (debug only: a co-op pool level, ?debug=1&coop=c17) – not part of ORDER, never saved
   let level = null;
-  if (!(G.level && G.level.id === ORDER[i].id)) { $('#stage-load').classList.remove('gone'); $('#stage-load-text').textContent = 'פותחים את תיק החקירה…'; }
-  try { level = await fetchLevel(ORDER[i].id); } catch (err) { console.warn('[mystery] level chunk failed', err); }
+  if (!(G.level && G.level.id === (pre ? pre.id : ORDER[i].id))) { $('#stage-load').classList.remove('gone'); $('#stage-load-text').textContent = 'פותחים את תיק החקירה…'; }
+  try { level = pre || await fetchLevel(ORDER[i].id); } catch (err) { console.warn('[mystery] level chunk failed', err); }
   if (token !== G.loadToken) return;
   if (!level) { toast('לא הצלחנו לטעון את התעלומה – בדקו את החיבור 🙏', 'bad', 3500); go('#map'); return; }
   closeHint(); endCoach(true);
   $('#win').hidden = true;
-  Object.assign(G, { i, level, placement: {}, marks: new Set(), elim: {}, undo: [], sel: null, hints: 0, time: 0, done: false, lastWrongKey: '' });
+  Object.assign(G, { i, level, coop: !!pre, placement: {}, marks: new Set(), elim: {}, undo: [], sel: null, hints: 0, time: 0, done: false, lastWrongKey: '' });
   G.blocked = new Set(level.furniture.filter(f => f.block).map(f => key(f.r, f.c)));
   G.fAt = {}; for (const f of level.furniture) G.fAt[key(f.r, f.c)] = f;
-  if (SAVE.cur && SAVE.cur.id === level.id) {
+  if (!G.coop && SAVE.cur && SAVE.cur.id === level.id) {
     G.placement = SAVE.cur.placement || {}; G.marks = new Set(SAVE.cur.marks || []); G.elim = SAVE.cur.elim || {}; G.hints = SAVE.cur.hints || 0; G.time = SAVE.cur.time || 0;
   }
   setMode('place', true);
-  $('#g-area').textContent = `${(AREA_UI[level.area] || {}).emoji || ''} ${areaName(level.area)} · שלב ${levelNo(i)}`;
+  $('#g-area').textContent = G.coop ? `🤝 ${areaName(level.area)} · שיתופי ${level.id} (בדיקה)` : `${(AREA_UI[level.area] || {}).emoji || ''} ${areaName(level.area)} · שלב ${levelNo(i)}`;
   $('#g-name').textContent = level.title || 'מי עשה את זה?';
   $('#timer').textContent = fmtTime(G.time);
   renderCards();
@@ -795,6 +796,12 @@ async function win() {
   const L = G.level;
   closeHint(); endCoach(false);
   const thief = thiefOf(L, G.placement);
+  if (G.coop) {   // debug preview of a co-op pool level: no save / unlocks / next level
+    SC.highlightCells(null); SC.setSelected(null);
+    try { await SC.playWin(thief); } catch {}
+    toast(`🤝 פתרתם את ${L.id}! (${itemName(L, thief || L.suspects[0].id)})`, 'good', 3500);
+    return;
+  }
   const stars = L.tutorial ? 3 : Math.max(1, 3 - G.hints);
   const prev = levelRec(L.id) || {};
   const best = prev.best ? Math.min(prev.best, Math.round(G.time)) : Math.round(G.time);
@@ -859,7 +866,7 @@ $('#win-map').onclick = () => { $('#win').hidden = true; go(G.level ? `#area-${G
 // ---------------------------------------------------------------- how to play
 function openHowto() {
   const defs = [
-    ['בחדר / לא בחדר', CLUE_HELP.room], ['ליד', CLUE_HELP.near], ['על', CLUE_HELP.on], ['מצפון / מדרום / ממזרח / ממערב', CLUE_HELP.dir],
+    ['בחדר / לא בחדר', CLUE_HELP.room], ['ליד', CLUE_HELP.near], ['על', CLUE_HELP.on], ['מעל / מתחת / מימין / משמאל', CLUE_HELP.dir],
     ['באותו חדר עם', CLUE_HELP.same], ['באותה שורה / עמודה עם חפץ', CLUE_HELP.row], ['בפינה של הבית', CLUE_HELP.corner],
     ['בפינה של חדר', CLUE_HELP.rcorner], ['בקצה הלוח', CLUE_HELP.edge], ['חדר ריק', CLUE_HELP.empty], ['אף אחד לא ישב על…', CLUE_HELP.nobodyOn],
   ];
@@ -1031,8 +1038,14 @@ setInterval(() => { if (coach && coach.step && coach.step.cell) positionCoach();
 function createFallback(container) {
   container.innerHTML = '';
   const root = document.createElement('div'); root.className = 'fb';
+  const wrap = document.createElement('div'); wrap.className = 'fb-wrap';
   const grid = document.createElement('div'); grid.className = 'fb-grid';
-  root.appendChild(grid); container.appendChild(root);
+  wrap.appendChild(grid);
+  // the direction words of the clues (מעל / מתחת / מימין / משמאל) as seen on the board
+  for (const [k, t] of [['top', '▲ למעלה'], ['bottom', '▼ למטה'], ['right', '▲ ימין'], ['left', '▲ שמאל']]) {
+    const e = document.createElement('span'); e.className = 'fb-edge fb-edge-' + k; e.textContent = t; wrap.appendChild(e);
+  }
+  root.appendChild(wrap); container.appendChild(root);
   let L = null, tapCb = null, dragCb = null, place = {}, marks = new Set(), autoMarks = new Set(), sel = null, labels = true;
   const hl = {};
   const cellEl = (r, c) => grid.children[r * L.n + c];
@@ -1079,7 +1092,8 @@ function createFallback(container) {
       L = level; place = {}; marks = new Set(); autoMarks = new Set(); sel = null; for (const k in hl) delete hl[k];
       const st = AREA_STYLE[area || level.area] || AREA_STYLE.grandma;
       root.style.setProperty('--fb-sky1', st.sky[0]); root.style.setProperty('--fb-sky2', st.sky[1]);
-      grid.style.gridTemplateColumns = `repeat(${L.n}, 1fr)`;
+      grid.style.gridTemplateColumns = `repeat(${L.n}, minmax(0, 1fr))`;
+      grid.style.gridTemplateRows = `repeat(${L.n}, minmax(0, 1fr))`;
       grid.innerHTML = '';
       const seenRoom = new Set();
       for (let r = 0; r < L.n; r++) for (let c = 0; c < L.n; c++) {
@@ -1156,11 +1170,20 @@ if (debugOn) {
     wipe() { localStorage.removeItem(SAVE_KEY); SAVE = loadSave(); },
   };
   if (params.has('level')) { debugUnlocked = true; if (!location.hash) history.replaceState(null, '', `#play-${params.get('level')}`); }
+  // ?debug=1&coop=c17 – open a level of the CO-OP pool (mystery/coop/, never loaded by the solo game) for testing
+  window.__mystery.openCoop = async (id) => {
+    const C = await import('./mystery/coop/index.js?v=64');
+    const lv = await C.loadLevel(id);
+    if (!lv) { toast('אין שלב שיתופי ' + id, 'bad'); return null; }
+    await openLevel(-1, lv);
+    return lv;
+  };
 }
 
 // ---------------------------------------------------------------- boot
 $('#version').textContent = `גרסה ${VERSION}`;
 window.addEventListener('pagehide', () => { saveCur(); persist(true); });
-route();
+if (debugOn && params.has('coop')) window.__mystery.openCoop(params.get('coop'));
+else route();
 // warm the 3D engine in the background while the player is on the menus
 if (!params.has('2d')) setTimeout(() => { if (!SC) ensureScene(); }, 600);

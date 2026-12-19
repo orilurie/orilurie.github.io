@@ -82,7 +82,7 @@ const W_EASY = { room: 6, roomNeg: 1, near: 4, nearNeg: 1, on: 4, onNeg: 0.5, ed
 const W_MED = { room: 3, roomNeg: 2, near: 3, nearNeg: 1.5, on: 3, onNeg: 1, edge: 2, corner: 1.5, rcorner: 2, row: 2, col: 2, dir: 2.5, same: 2, sameNeg: 1.5, empty: 1.5, nobodyOn: 1 };
 const W_HARD = { room: 1.5, roomNeg: 3, near: 2.5, nearNeg: 2, on: 2, onNeg: 1.5, edge: 1.5, corner: 1, rcorner: 2.5, row: 2.5, col: 2.5, dir: 4, same: 3, sameNeg: 3, empty: 2, nobodyOn: 1.5 };
 export function profileFor(n, maxLevel, extra = {}) {
-  const R = { 4: [3, 4], 5: [4, 5], 6: [5, 6], 7: [5, 7], 8: [6, 8] }[n];
+  const R = { 4: [3, 4], 5: [4, 5], 6: [5, 6], 7: [5, 7], 8: [6, 8], 9: [7, 9] }[n];
   const weights = maxLevel <= 1 ? W_EASY : maxLevel <= 2 ? W_MED : W_HARD;
   return { n, R, maxLevel, minLevel: 1, weights, prune: true, density: 0.42, onBias: 0.35, sample: 24, ...extra };
 }
@@ -468,7 +468,7 @@ export function buildAll({ count = PER_AREA, only = null, seed = 'exp-v1', curat
   return out;
 }
 function serializeChunk(levels) {
-  const keys = ['id', 'area', 'n', 'title', 'tutorial', 'difficulty', 'rooms', 'cells', 'furniture', 'suspects', 'treasure', 'clues', 'globals', 'solution'];
+  const keys = ['id', 'area', 'n', 'title', 'tutorial', 'coop', 'difficulty', 'rooms', 'cells', 'furniture', 'suspects', 'treasure', 'clues', 'globals', 'solution'];
   const lines = levels.map(l => {
     const o = {}; for (const k of keys) if (l[k] !== undefined) o[k] = l[k];
     if (o.difficulty) o.difficulty = { level: o.difficulty.level, score: o.difficulty.score };
@@ -513,6 +513,84 @@ export async function loadLevel(id) {
   if (!o) return null;
   const list = await loadChunk(o.area, Math.floor(o.j / CHUNK));
   return list.find(l => l.id === o.id) || null;
+}
+`;
+}
+
+// ---------------------------------------------------------------- [COOP] separate, harder pool for a future co-op mode
+// node gen.mjs --coop [--count 300] [--seed coop-v1] [--v 64]
+//   writes ../coop/index.js (small index + loader) and ../coop/<k>.js (25 levels each). The solo game never imports these.
+//   ids are strings 'c1'..'c300' – they can never collide with the numeric solo ids 1..1000 (saves are keyed by id).
+//   Sizes 7–9 (mostly 8 and 9), deduction band 3–4 (mostly 4 = needs a "what if" step), all 10 areas (30 each, interleaved).
+export const COOP_CHUNK = 25;
+export function coopPlan(i, count = 300) {
+  const u = hash01('coop-n', i), w = hash01('coop-t', i);
+  const n = u < 0.1 ? 7 : u < 0.5 ? 8 : 9;                 // 10% 7×7, 40% 8×8, 50% 9×9
+  const tech = n === 7 ? 4 : w < 0.25 ? 3 : 4;             // 7×7 is always band 4; bigger boards 75% band 4
+  return { n, tech, area: AREA_ORDER[i % AREA_ORDER.length] };
+}
+export function buildCoop({ count = 300, seed = 'coop-v1', log = () => {}, avoid = new Set() } = {}) {
+  const out = [];
+  const bags = {}, lastT = {}, recentTitles = {}, lastForm = {};
+  const fp = l => JSON.stringify([l.cells, l.solution]);
+  for (let i = 0; i < count; i++) {
+    const plan = coopPlan(i, count), areaKey = plan.area, area = AREA_BY_KEY[areaKey], ai = AREA_ORDER.indexOf(areaKey);
+    const j = Math.floor(i / AREA_ORDER.length);
+    const tr = (bags[areaKey] ||= { rng: rngFrom(`${seed}-treasure-${areaKey}`), bag: [] });
+    if (!tr.bag.length) { tr.bag = tr.rng.shuffle(area.treasures.slice()); if (tr.bag[0] === lastT[areaKey] && tr.bag.length > 1) tr.bag.push(tr.bag.shift()); }
+    const treasure = tr.bag.shift(); lastT[areaKey] = treasure;
+    const p = profileForPlan(areaKey, ai, 1000 + j, plan, treasure);
+    let level = null, tries = 0;
+    for (let k = 0; k < 24 && !level; k++) {
+      let pk = p;
+      if (k >= 4) pk = { ...pk, weights: profileFor(plan.n, plan.tech).weights, requireGlobal: false };
+      if (k >= 16) pk = { ...pk, R: profileFor(plan.n, plan.tech).R, wobble: 1 };
+      tries++;
+      const g = generateLevel(`${seed}-${i}-${k}`, pk, areaKey).level;
+      if (g && !avoid.has(fp(g))) level = g;
+    }
+    if (!level) throw new Error(`coop failed #${i + 1} ${JSON.stringify(plan)}`);
+    avoid.add(fp(level));
+    level.id = 'c' + (i + 1);
+    level.coop = true;
+    const T = TREASURES[treasure];
+    const rt = (recentTitles[areaKey] ||= []);
+    const order = rngFrom(`${seed}-title-${i}`).shuffle([...TITLES.keys()]);
+    let title = null;
+    for (const f of order) {
+      if (f === lastForm[areaKey] || f === 10) continue;
+      const cand = TITLES[f](T.def, T.g, AT[areaKey]);
+      if (rt.slice(-8).includes(cand)) continue;
+      title = cand; lastForm[areaKey] = f; break;
+    }
+    level.title = title || `תיק משותף ${i + 1}`;
+    rt.push(level.title);
+    out.push(level);
+    log(`coop #${i + 1} ${level.id} ${areaKey} n=${level.n} tech=${level.difficulty.level}/${plan.tech} clues=${level.clues.length}+${level.globals.length} tries=${tries} "${level.title}"`);
+  }
+  return out;
+}
+function serializeCoopIndex(levels, v) {
+  return `// Generated by mystery/tools/gen.mjs --coop – CO-OP level pool index (NOT used by the solo game).
+// ${levels.length} levels, ids 'c1'..'c${levels.length}' (strings, so they never collide with the numeric solo ids 1..1000).
+// LIST[i] = [id, area, n, deductionLevel]; level i (0-based) lives in mystery/coop/<floor(i/${COOP_CHUNK})>.js (default export = array).
+const V = '?v=${v}';
+export const CHUNK = ${COOP_CHUNK};
+export const LIST = [
+${levels.map(l => `  ['${l.id}','${l.area}',${l.n},${l.difficulty.level}]`).join(',\n')}
+];
+export const BY_ID = new Map(LIST.map((x, i) => [x[0], i]));
+const chunks = new Map();
+export function loadChunk(k) {
+  if (!chunks.has(k)) { const p = import(\`./\${k}.js\${V}\`).then(m => m.default); p.catch(() => chunks.delete(k)); chunks.set(k, p); }
+  return chunks.get(k);
+}
+/** Promise of the full co-op level object ('c17' or 17), or null. */
+export async function loadLevel(id) {
+  const i = BY_ID.get(typeof id === 'number' || /^\\d+$/.test(id) ? 'c' + id : String(id));
+  if (i == null) return null;
+  const list = await loadChunk(Math.floor(i / CHUNK));
+  return list.find(l => l.id === LIST[i][0]) || null;
 }
 `;
 }
@@ -592,13 +670,31 @@ if (isMain) {
         writeFileSync(join(dir, `${k}-${c}.js`), txt); bytes += txt.length;
       }
     }
-    if (!only) writeFileSync(join(here, '..', 'levels.js'), serializeIndex(byArea, opt('--v', '63')));
+    if (!only) writeFileSync(join(here, '..', 'levels.js'), serializeIndex(byArea, opt('--v', '64')));
     console.log(`done in ${((Date.now() - t0) / 1000).toFixed(0)}s, chunk bytes ${bytes}`);
+  } else if (args[0] === '--coop') {
+    const { mkdirSync, existsSync, readFileSync, readdirSync } = await import('node:fs');
+    const opt = (k, d) => (args.includes(k) ? args[args.indexOf(k) + 1] : d);
+    const t0 = Date.now();
+    // never reproduce a solo puzzle (same floor plan + solution)
+    const avoid = new Set();
+    const ldir = join(here, '..', 'levels');
+    for (const f of readdirSync(ldir)) { const m = await import(join(ldir, f)); for (const l of m.default) avoid.add(JSON.stringify([l.cells, l.solution])); }
+    const levels = buildCoop({ count: +opt('--count', 300), seed: opt('--seed', 'coop-v1'), avoid, log: s => process.stderr.write(`[${((Date.now() - t0) / 1000).toFixed(0)}s] ${s}\n`) });
+    const dir = join(here, '..', 'coop');
+    if (!existsSync(dir)) mkdirSync(dir);
+    let bytes = 0;
+    for (let c = 0; c * COOP_CHUNK < levels.length; c++) {
+      const txt = serializeChunk(levels.slice(c * COOP_CHUNK, (c + 1) * COOP_CHUNK)).replace('--all.', '--coop (CO-OP pool, not used by the solo game).');
+      writeFileSync(join(dir, `${c}.js`), txt); bytes += txt.length;
+    }
+    writeFileSync(join(dir, 'index.js'), serializeCoopIndex(levels, opt('--v', '64')));
+    console.log(`coop done in ${((Date.now() - t0) / 1000).toFixed(0)}s, ${levels.length} levels, chunk bytes ${bytes}`);
   } else if (args[0] === '--one') {
     const [n, area, ml, seed] = args.slice(1);
     const { level } = generateLevel(seed, profileFor(+n, +ml), area);
     console.log(JSON.stringify(level));
   } else {
-    console.log('usage: node gen.mjs --ship | --bulk N [--seed S] [--verify] [--loose] | --one n area maxLevel seed');
+    console.log('usage: node gen.mjs --ship | --all | --coop [--count 300] | --bulk N [--seed S] [--verify] [--loose] | --one n area maxLevel seed');
   }
 }

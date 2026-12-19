@@ -1,8 +1,8 @@
 // רביעיות – screen, interactions and animations. Rendering is driven by app.js.
 
-import { RANK_NAMES, rankMany, MAX_PLAYERS } from './quartets.js?v=63';
-import { fly, burst } from './anim.js?v=63';
-import { play, haptic } from './sfx.js?v=63';
+import { RANK_NAMES, rankMany, MAX_PLAYERS } from './quartets.js?v=64';
+import { fly, burst } from './anim.js?v=64';
+import { play, haptic } from './sfx.js?v=64';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const red = suit => suit === '♥' || suit === '♦';
