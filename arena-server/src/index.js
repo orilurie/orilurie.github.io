@@ -36,6 +36,14 @@ export default {
       headers.set('x-code', dm[1]);
       return run.fetch(new Request(req.url, { headers }));
     }
+    const ym = url.pathname.match(/^\/mws\/([A-Z]{4})$/); // מי עשה את זה? co-op
+    if (ym) {
+      if (req.headers.get('Upgrade') !== 'websocket') return new Response('expected websocket', { status: 426 });
+      const room = env.MYSTERY.get(env.MYSTERY.idFromName(ym[1]));
+      const headers = new Headers(req.headers);
+      headers.set('x-code', ym[1]);
+      return room.fetch(new Request(req.url, { headers }));
+    }
     const m = url.pathname.match(/^\/ws\/([A-Z]{4})$/);
     if (m) {
       if (req.headers.get('Upgrade') !== 'websocket') return new Response('expected websocket', { status: 426 });
@@ -1266,5 +1274,172 @@ export class Dungeon {
       } : null;
       try { ws.send(JSON.stringify({ ...base, me })); } catch {}
     }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// "מי עשה את זה?" co-op: one Durable Object per room (/mws/ABCD). It only relays small JSON:
+// who is in the room, the host's level choice and each player's board (placement + ready/unlocked/solved).
+// Each player is keyed by a client id (cid) kept on the phone, so a reload/rejoin gets its board back.
+// State is also kept in DO storage, so a room survives eviction; an empty room is wiped after 2 hours.
+const MY_MAX = 4;
+const MY_COLORS = ['#ff6b6b', '#4da3ff', '#ffc93c', '#5ed67a'];
+const MY_EMPTY_MS = 2 * 3600 * 1000;
+const myCleanPlacement = p => {
+  const out = {};
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return out;
+  let n = 0;
+  for (const [k, v] of Object.entries(p)) {
+    if (++n > 16) break;
+    if (!/^(s\d{1,2}|T)$/.test(k) || !Array.isArray(v) || v.length !== 2) continue;
+    const [r, c] = v.map(Number);
+    if (Number.isInteger(r) && Number.isInteger(c) && r >= 0 && r < 12 && c >= 0 && c < 12) out[k] = [r, c];
+  }
+  return out;
+};
+
+export class Mystery {
+  constructor(state, env) {
+    this.state = state;
+    this.env = env;
+    this.sockets = new Map(); // ws -> cid
+    this.room = null; // { code, host, lv, round, players: { cid: { id, name, color, p, ready, unl, solved, stars, n, left } }, order:[cid] }
+    this.saveTimer = null;
+  }
+
+  async load() {
+    if (this.room) return;
+    this.room = (await this.state.storage.get('room')) || null;
+  }
+
+  persist() {
+    if (this.saveTimer) return;
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      if (this.room) this.state.storage.put('room', this.room).catch(() => {});
+    }, 300);
+  }
+
+  async alarm() {
+    if (this.sockets.size) return;
+    this.room = null;
+    await this.state.storage.deleteAll();
+  }
+
+  async fetch(req) {
+    const code = req.headers.get('x-code');
+    await this.load();
+    const [client, server] = Object.values(new WebSocketPair());
+    server.accept();
+    server.addEventListener('message', e => {
+      if (typeof e.data !== 'string' || e.data.length > 4096) return;
+      let msg;
+      try { msg = JSON.parse(e.data); } catch { return; }
+      if (!msg || typeof msg !== 'object') return;
+      try { this.onMessage(server, msg, code); } catch (err) { this.send(server, { t: 'err', m: 'שגיאת שרת' }); }
+    });
+    const gone = () => this.onClose(server);
+    server.addEventListener('close', gone);
+    server.addEventListener('error', gone);
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  send(ws, m) { try { ws.send(JSON.stringify(m)); } catch {} }
+  broadcast(m, except) { const s = JSON.stringify(m); for (const ws of this.sockets.keys()) if (ws !== except) { try { ws.send(s); } catch {} } }
+  online(cid) { for (const v of this.sockets.values()) if (v === cid) return true; return false; }
+  pub(p) { return { id: p.id, name: p.name, color: p.color, on: this.online(p.id), p: p.p, ready: !!p.ready, unl: !!p.unl, solved: !!p.solved, stars: p.stars || 0, n: p.n || 0 }; }
+  snapshot() {
+    const r = this.room;
+    return { t: 'room', code: r.code, host: r.host, lv: r.lv, round: r.round, players: r.order.map(id => this.pub(r.players[id])) };
+  }
+  sendRoom() { if (this.room) this.broadcast(this.snapshot()); }
+  report(closed = false) {
+    if (!this.room) return;
+    const body = JSON.stringify({ code: this.room.code, pub: false, humans: new Set(this.sockets.values()).size, phase: 'lobby', mode: 'mystery', closed });
+    this.env.MM.get(this.env.MM.idFromName('main')).fetch('https://mm/report', { method: 'POST', body }).catch(() => {});
+  }
+
+  onMessage(ws, msg, code) {
+    if (msg.t === 'ping') return this.send(ws, { t: 'pong', c: msg.c });
+    if (msg.t === 'hello') return this.join(ws, msg, code);
+    const cid = this.sockets.get(ws), r = this.room, p = cid && r?.players[cid];
+    if (!p) return;
+    if (msg.t === 'level') { // host picks the puzzle → everybody starts fresh on it
+      if (cid !== r.host) return;
+      const lv = String(msg.lv || '');
+      if (!/^c\d{1,4}$/.test(lv)) return;
+      r.lv = lv; r.round++;
+      for (const o of Object.values(r.players)) Object.assign(o, { p: {}, ready: false, unl: false, solved: false, stars: 0, n: 0 });
+      this.persist();
+      return this.sendRoom();
+    }
+    if (msg.t === 'st') { // my board changed
+      if (msg.round !== r.round || !r.lv) return;
+      p.p = myCleanPlacement(msg.p);
+      p.n = Object.keys(p.p).length;
+      p.ready = !!msg.ready;
+      p.unl = p.unl || !!msg.unl || p.ready; // once unlocked, stays unlocked for this puzzle
+      if (msg.solved) { p.solved = true; p.stars = Math.max(0, Math.min(3, Math.floor(Number(msg.stars)) || 0)); }
+      this.persist();
+      return this.broadcast({ t: 'pst', round: r.round, ...this.pub(p) });
+    }
+    if (msg.t === 'emo') {
+      const e = String(msg.e || '').slice(0, 8);
+      if (e) this.broadcast({ t: 'emo', id: cid, e });
+      return;
+    }
+    if (msg.t === 'name') {
+      const n = String(msg.name || '').trim().slice(0, 16);
+      if (n) { p.name = n; this.persist(); this.sendRoom(); }
+    }
+  }
+
+  join(ws, msg, code) {
+    const cid = String(msg.cid || '').slice(0, 40);
+    if (!/^[\w-]{6,40}$/.test(cid)) return this.send(ws, { t: 'err', code: 'bad', m: 'שגיאה בהתחברות' });
+    const name = String(msg.name || '').trim().slice(0, 16) || 'שחקן';
+    if (!this.room) {
+      if (!msg.create) return this.send(ws, { t: 'err', code: 'nf', m: `לא מצאנו חדר ${code}` });
+      this.room = { code, host: cid, lv: null, round: 1, players: {}, order: [] };
+    }
+    const r = this.room;
+    let p = r.players[cid];
+    if (!p) {
+      if (r.order.length >= MY_MAX) { // replace a player who left long ago, else full
+        const now = Date.now();
+        const stale = r.order.find(id => !this.online(id) && r.players[id].left && now - r.players[id].left > 60000);
+        if (!stale) return this.send(ws, { t: 'err', code: 'full', m: 'החדר מלא (4 שחקנים)' });
+        delete r.players[stale];
+        r.order = r.order.filter(id => id !== stale);
+      }
+      const used = new Set(r.order.map(id => r.players[id].color));
+      p = r.players[cid] = { id: cid, name, color: MY_COLORS.find(c => !used.has(c)) || MY_COLORS[0], p: {}, ready: false, unl: false, solved: false, stars: 0, n: 0, left: 0 };
+      r.order.push(cid);
+    }
+    p.name = name;
+    p.left = 0;
+    // one socket per cid: drop an older one (e.g. two tabs, or a stale connection after a reload)
+    for (const [w, id] of this.sockets) if (id === cid && w !== ws) { this.sockets.delete(w); try { w.close(4000, 'replaced'); } catch {} }
+    this.sockets.set(ws, cid);
+    if (!this.online(r.host) || !r.players[r.host]) r.host = cid;
+    this.state.storage.deleteAlarm().catch(() => {});
+    this.send(ws, { t: 'welcome', id: cid, color: p.color });
+    this.persist();
+    this.sendRoom();
+    this.report();
+  }
+
+  onClose(ws) {
+    const cid = this.sockets.get(ws);
+    if (!cid) return;
+    this.sockets.delete(ws);
+    const r = this.room;
+    if (!r) return;
+    if (!this.online(cid) && r.players[cid]) r.players[cid].left = Date.now();
+    if (!this.online(r.host)) r.host = r.order.find(id => this.online(id)) || r.host;
+    this.persist();
+    this.sendRoom();
+    if (!this.sockets.size) { this.state.storage.setAlarm(Date.now() + MY_EMPTY_MS).catch(() => {}); this.report(true); }
+    else this.report();
   }
 }

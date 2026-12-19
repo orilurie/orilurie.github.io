@@ -25,3 +25,12 @@ class_name = "Dungeon"
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["Dungeon"]
+
+# מי עשה את זה? co-op rooms: one Durable Object per room (/mws/ABCD)
+[[durable_objects.bindings]]
+name = "MYSTERY"
+class_name = "Mystery"
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["Mystery"]

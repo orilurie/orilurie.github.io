@@ -518,7 +518,7 @@ export async function loadLevel(id) {
 }
 
 // ---------------------------------------------------------------- [COOP] separate, harder pool for a future co-op mode
-// node gen.mjs --coop [--count 300] [--seed coop-v1] [--v 64]
+// node gen.mjs --coop [--count 300] [--seed coop-v1] [--v 65]
 //   writes ../coop/index.js (small index + loader) and ../coop/<k>.js (25 levels each). The solo game never imports these.
 //   ids are strings 'c1'..'c300' – they can never collide with the numeric solo ids 1..1000 (saves are keyed by id).
 //   Sizes 7–9 (mostly 8 and 9), deduction band 3–4 (mostly 4 = needs a "what if" step), all 10 areas (30 each, interleaved).
@@ -670,7 +670,7 @@ if (isMain) {
         writeFileSync(join(dir, `${k}-${c}.js`), txt); bytes += txt.length;
       }
     }
-    if (!only) writeFileSync(join(here, '..', 'levels.js'), serializeIndex(byArea, opt('--v', '64')));
+    if (!only) writeFileSync(join(here, '..', 'levels.js'), serializeIndex(byArea, opt('--v', '65')));
     console.log(`done in ${((Date.now() - t0) / 1000).toFixed(0)}s, chunk bytes ${bytes}`);
   } else if (args[0] === '--coop') {
     const { mkdirSync, existsSync, readFileSync, readdirSync } = await import('node:fs');
@@ -688,7 +688,7 @@ if (isMain) {
       const txt = serializeChunk(levels.slice(c * COOP_CHUNK, (c + 1) * COOP_CHUNK)).replace('--all.', '--coop (CO-OP pool, not used by the solo game).');
       writeFileSync(join(dir, `${c}.js`), txt); bytes += txt.length;
     }
-    writeFileSync(join(dir, 'index.js'), serializeCoopIndex(levels, opt('--v', '64')));
+    writeFileSync(join(dir, 'index.js'), serializeCoopIndex(levels, opt('--v', '65')));
     console.log(`coop done in ${((Date.now() - t0) / 1000).toFixed(0)}s, ${levels.length} levels, chunk bytes ${bytes}`);
   } else if (args[0] === '--one') {
     const [n, area, ml, seed] = args.slice(1);

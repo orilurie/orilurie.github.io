@@ -17,9 +17,9 @@
 //   api.project(r,c) → {x,y} px in the container (tutorial arrows)    api.cellAt(clientX, clientY) → [r,c]|null
 //   api.setLabels(bool)  api.resetView()  api.resize()  api.setQuality(q)  api.destroy()
 //   api.renderPortrait(charKey, size) → Promise<dataURL>   (fallback if a portrait file is missing)
-import { MODELS, CHAR_SCALE, ANIMS, CHARACTERS, FURNITURE_MODELS, TREASURE_MODELS, AREA_STYLE, DEFAULT_FLOOR } from './mystery/manifest.js?v=64';
-import { buildProp, sharedPropResources } from './mystery/props.js?v=64';
-import './mystery/props2.js?v=64';   // [EXPAND] extra procedural props (registers into props.js)
+import { MODELS, CHAR_SCALE, ANIMS, CHARACTERS, FURNITURE_MODELS, TREASURE_MODELS, AREA_STYLE, DEFAULT_FLOOR } from './mystery/manifest.js?v=65';
+import { buildProp, sharedPropResources } from './mystery/props.js?v=65';
+import './mystery/props2.js?v=65';   // [EXPAND] extra procedural props (registers into props.js)
 
 const CDN = 'https://cdn.jsdelivr.net/npm/three@0.160.0/';
 
@@ -427,6 +427,7 @@ export async function createScene(container, opts = {}) {
     for (const k in hl) { for (const m of hl[k].values()) { dyn.remove(m); m.material.dispose(); } hl[k].clear(); }
     if (fx.confetti) { scene.remove(fx.confetti.mesh); fx.confetti = null; }
     selectedId = null; busy = null; resetView();
+    clearGhosts();
   }
 
   function roomOf(r, c) { return level.cells[r][c]; }
@@ -1359,6 +1360,98 @@ export async function createScene(container, opts = {}) {
   const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => resize()) : null;
   if (ro) ro.observe(container); else window.addEventListener('resize', resize);
 
+  // ------------------------------------------------------------------ co-op ghosts [COOP]
+  // setGhosts(list, marks): list = [{id, r, c, color, owner}] other players' pieces → translucent, tinted copies (smaller, offset
+  // inside the cell so several fit); marks = [{id, r, c, ok, colors}] → a screen-space ✓ / ❓ badge above MY piece on that cell.
+  const ghostGroup = new THREE.Group(); scene.add(ghostGroup);
+  const ghosts = new Map();       // `${owner}|${id}` -> { root, mats, geos, color, mixer } | 'loading'
+  let ghostWant = new Map(), ghostMarks = [];
+  async function makeGhost(id, color) {
+    const root = new THREE.Group(), col = new THREE.Color(color), mats = [], geos = [];
+    const mk = () => { const m = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.45, roughness: 0.7, transparent: true, opacity: 0.5, depthWrite: false }); mats.push(m); return m; };
+    let mixer = null;
+    if (id === 'T') {
+      const g = new THREE.OctahedronGeometry(0.17); geos.push(g);
+      const m = new THREE.Mesh(g, mk()); m.position.y = 0.32; m.scale.y = 1.3; root.add(m);
+    } else {
+      const s = ((level && level.suspects) || []).find((x) => x.id === id);
+      const ch = CHARACTERS[(s && s.charKey) || 'char0'] || CHARACTERS.char0;
+      const src = await loadChar(ch.model);
+      const model = SkeletonUtils.clone(src); model.scale.setScalar(CHAR_SCALE * 0.8);
+      model.traverse((o) => { if (o.isMesh) { o.material = mk(); o.castShadow = false; o.receiveShadow = false; o.renderOrder = 3; } });
+      if (CLIPS && CLIPS[ANIMS.idle]) { mixer = new THREE.AnimationMixer(model); mixer.clipAction(CLIPS[ANIMS.idle]).play(); mixer.setTime(0.4); }
+      root.add(model);
+    }
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.15, 0.21, 24), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.9, depthWrite: false }));
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.014; ring.renderOrder = 2; root.add(ring); geos.push(ring.geometry); mats.push(ring.material);
+    return { root, mats, geos, color, mixer };
+  }
+  function dropGhost(g) {
+    ghostGroup.remove(g.root);
+    if (g.mixer) g.mixer.stopAllAction();
+    for (const m of g.mats) m.dispose();
+    for (const x of g.geos) x.dispose();
+  }
+  function layoutGhosts() {
+    const byCell = new Map();
+    for (const [k, w] of ghostWant) { const ck = key(w.r, w.c); if (!byCell.has(ck)) byCell.set(ck, []); byCell.get(ck).push(k); }
+    for (const [ck, keys] of byCell) {
+      const [r, c] = ck.split(',').map(Number);
+      const mineThere = Object.values(placement).some((v) => v && v[0] === r && v[1] === c);
+      const y = standInfo(r, c).y;
+      keys.sort();
+      keys.forEach((k, i) => {
+        const g = ghosts.get(k); if (!g || g === 'loading') return;
+        const n = keys.length + (mineThere ? 1 : 0), j = i + (mineThere ? 1 : 0);
+        const rad = n > 1 ? 0.27 : 0, a = -Math.PI * 0.75 + (j / n) * Math.PI * 2;
+        g.root.position.set(cellX(c) + Math.cos(a) * rad, y, cellZ(r) + Math.sin(a) * rad);
+        g.root.visible = true;
+      });
+    }
+  }
+  function setGhosts(list, marks) {
+    ghostWant = new Map();
+    for (const g of list || []) ghostWant.set(`${g.owner}|${g.id}`, g);
+    for (const [k, g] of ghosts) if (g !== 'loading' && (!ghostWant.has(k) || ghostWant.get(k).color !== g.color)) { dropGhost(g); ghosts.delete(k); }
+    for (const [k, w] of ghostWant) {
+      if (ghosts.has(k)) continue;
+      ghosts.set(k, 'loading');
+      const lv = level;
+      makeGhost(w.id, w.color).then((g) => {
+        if (level !== lv || !ghostWant.has(k) || ghostWant.get(k).color !== w.color) { ghosts.delete(k); dropGhost(g); if (ghostWant.has(k) && level === lv) setGhosts([...ghostWant.values()], null); return; }
+        ghosts.set(k, g); g.root.visible = false; ghostGroup.add(g.root); layoutGhosts();
+      }).catch(() => ghosts.delete(k));
+    }
+    layoutGhosts();
+    if (marks) {
+      for (const m of ghostMarks) m.el.remove();
+      ghostMarks = marks.map((m) => {
+        const el = document.createElement('span');
+        el.className = 'gh-mark ' + (m.ok ? 'ok' : 'no');
+        el.innerHTML = (m.ok ? '✓' : '❓') + (m.colors || []).map((cc) => `<i style="background:${cc}"></i>`).join('');
+        tagLayer.appendChild(el);
+        return { ...m, el };
+      });
+    }
+  }
+  function clearGhosts() {
+    for (const g of ghosts.values()) if (g !== 'loading') dropGhost(g);
+    ghosts.clear(); ghostWant = new Map();
+    for (const m of ghostMarks) m.el.remove(); ghostMarks = [];
+  }
+  const _gv = new THREE.Vector3();
+  function updateGhostMarks() {
+    if (!ghostMarks.length) return;
+    const hide = !!view.focus;
+    for (const m of ghostMarks) {
+      if (hide) { m.el.hidden = true; continue; }
+      m.el.hidden = false;
+      _gv.set(cellX(m.c), standInfo(m.r, m.c).y + 1.05, cellZ(m.r)).project(camera);
+      const x = (_gv.x + 1) / 2 * container.clientWidth, y = (1 - _gv.y) / 2 * container.clientHeight;
+      m.el.style.transform = `translate(${Math.round(x - m.el.offsetWidth / 2)}px, ${Math.round(y - m.el.offsetHeight / 2)}px)`;
+    }
+  }
+
   // ------------------------------------------------------------------ loop
   const clock = new THREE.Clock();
   let raf = 0, alive = true, time = 0;
@@ -1380,6 +1473,7 @@ export async function createScene(container, opts = {}) {
     renderer.render(scene, camera);
     updateTags();
     updateEdges();
+    updateGhostMarks();
   }
 
   applyQuality();
@@ -1414,7 +1508,8 @@ export async function createScene(container, opts = {}) {
       const models = (lv.suspects || []).map((x) => (CHARACTERS[x.charKey] || CHARACTERS.char0).model);
       return Promise.all([furnPromise, animPromise, loadAreaFurn(lv.area).catch(() => null), ...models.map((m) => loadChar(m).catch(() => null))]).catch(() => null);
     },
-    setPlacement: (m) => { setPlacement(m); },
+    setPlacement: (m) => { setPlacement(m).then(layoutGhosts); },
+    setGhosts,
     setMarks,
     highlightCells,
     setSelected(id) { selectedId = id || null; },

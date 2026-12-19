@@ -3,18 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<script src="viewport-fix.js?v=64"></script>
+<script src="viewport-fix.js?v=65"></script>
 <title>מי עשה את זה? – תעלומות בלש</title>
 <meta name="description" content="מי עשה את זה? – חידות היגיון בלשיות בתלת־ממד: מי גנב את האוצר?">
-<link rel="icon" type="image/png" href="icons/favicon-64.png?v=64">
-<link rel="manifest" href="manifest.webmanifest?v=64">
-<link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=64">
+<link rel="icon" type="image/png" href="icons/favicon-64.png?v=65">
+<link rel="manifest" href="manifest.webmanifest?v=65">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=65">
 <meta name="theme-color" content="#3a2a7a">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="mystery.css?v=64">
+<link rel="stylesheet" href="mystery.css?v=65">
+<link rel="stylesheet" href="mystery-coop.css?v=65">
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }</script>
 </head>
 <body class="mys" data-screen="start">
@@ -29,6 +30,7 @@
     <h1 class="start-title">מי עשה את זה?</h1>
     <p class="start-sub">תעלומות בלש – מי גנב את האוצר?</p>
     <button id="btn-play" class="big-btn" type="button">שחקו <span aria-hidden="true">🕵️</span></button>
+    <button id="btn-coop" class="big-btn coop" type="button">🤝 ביחד <small>(2–4 שחקנים)</small></button>
     <button id="btn-howto" class="big-btn alt" type="button">איך משחקים?</button>
     <div class="start-row">
       <button id="btn-settings-start" class="pill" type="button">⚙️ הגדרות</button>
@@ -173,6 +175,6 @@
 <div id="clue-pop" class="clue-pop" hidden role="tooltip"></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <noscript><p style="padding:20px">צריך JavaScript כדי לפתור תעלומות.</p></noscript>
-<script type="module" src="mystery-ui.js?v=64"></script>
+<script type="module" src="mystery-ui.js?v=65"></script>
 </body>
 </html>
