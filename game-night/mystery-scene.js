@@ -17,9 +17,9 @@
 //   api.project(r,c) → {x,y} px in the container (tutorial arrows)    api.cellAt(clientX, clientY) → [r,c]|null
 //   api.setLabels(bool)  api.resetView()  api.resize()  api.setQuality(q)  api.destroy()
 //   api.renderPortrait(charKey, size) → Promise<dataURL>   (fallback if a portrait file is missing)
-import { MODELS, CHAR_SCALE, ANIMS, CHARACTERS, FURNITURE_MODELS, TREASURE_MODELS, AREA_STYLE, DEFAULT_FLOOR } from './mystery/manifest.js?v=68';
-import { buildProp, sharedPropResources } from './mystery/props.js?v=68';
-import './mystery/props2.js?v=68';   // [EXPAND] extra procedural props (registers into props.js)
+import { MODELS, CHAR_SCALE, ANIMS, CHARACTERS, FURNITURE_MODELS, TREASURE_MODELS, AREA_STYLE, DEFAULT_FLOOR } from './mystery/manifest.js?v=69';
+import { buildProp, sharedPropResources } from './mystery/props.js?v=69';
+import './mystery/props2.js?v=69';   // [EXPAND] extra procedural props (registers into props.js)
 
 const CDN = 'https://cdn.jsdelivr.net/npm/three@0.160.0/';
 

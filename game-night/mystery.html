@@ -3,19 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<script src="viewport-fix.js?v=68"></script>
+<script src="viewport-fix.js?v=69"></script>
 <title>מי עשה את זה? – תעלומות בלש</title>
 <meta name="description" content="מי עשה את זה? – חידות היגיון בלשיות: מי גנב את האוצר?">
-<link rel="icon" type="image/png" href="icons/favicon-64.png?v=68">
-<link rel="manifest" href="manifest.webmanifest?v=68">
-<link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=68">
+<link rel="icon" type="image/png" href="icons/favicon-64.png?v=69">
+<link rel="manifest" href="manifest.webmanifest?v=69">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=69">
 <meta name="theme-color" content="#3a2a7a">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="mystery.css?v=68">
-<link rel="stylesheet" href="mystery-coop.css?v=68">
+<link rel="stylesheet" href="mystery.css?v=69">
+<link rel="stylesheet" href="mystery-coop.css?v=69">
 </head>
 <body class="mys" data-screen="start">
 
@@ -124,10 +124,22 @@
 <div id="menu" class="modal" hidden role="dialog" aria-label="תפריט">
   <div class="modal-card small-card menu-card">
     <button class="menu-item" id="menu-reset" type="button"><span aria-hidden="true">🔄</span>התחלה מחדש</button>
+    <button class="menu-item" id="menu-legend" type="button"><span aria-hidden="true">🪑</span>מקרא – מה זה מה?</button>
     <button class="menu-item" id="menu-help" type="button"><span aria-hidden="true">❓</span>איך משחקים?</button>
     <button class="menu-item" id="menu-settings" type="button"><span aria-hidden="true">⚙️</span>הגדרות</button>
     <button class="menu-item" id="menu-map" type="button"><span aria-hidden="true">🗺️</span>למפת התעלומות</button>
     <button class="pill" id="menu-close" type="button">סגירה</button>
+  </div>
+</div>
+
+<!-- [FURNITURE-CLARITY] legend: the furniture of the current level -->
+<div id="legend" class="modal" hidden role="dialog" aria-label="מקרא">
+  <div class="modal-card legend-card">
+    <button class="modal-x" id="legend-x" type="button" aria-label="סגירה">✕</button>
+    <h2>מקרא – מה זה מה?</h2>
+    <p class="legend-tip">טיפ: לחיצה ארוכה על משבצת בלוח אומרת מה יש בה.</p>
+    <ul class="legend-list" id="legend-list"></ul>
+    <button class="big-btn small" id="legend-close" type="button">הבנתי!</button>
   </div>
 </div>
 
@@ -166,6 +178,6 @@
 <div id="clue-pop" class="clue-pop" hidden role="tooltip"></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <noscript><p style="padding:20px">צריך JavaScript כדי לפתור תעלומות.</p></noscript>
-<script type="module" src="mystery-ui.js?v=68"></script>
+<script type="module" src="mystery-ui.js?v=69"></script>
 </body>
 </html>

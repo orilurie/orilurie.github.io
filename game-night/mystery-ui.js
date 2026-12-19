@@ -1,16 +1,16 @@
 // "מי עשה את זה?" – shell / UI [UI]
 // Screens: start → level map (by area) → game (flat top-down board + suspect cards) → win.
 // Wires mystery-board.js (2D board; the old three.js mystery-scene.js is no longer loaded) and mystery-logic.js (rules, checker, hints).
-import { AREAS as LEVEL_AREAS, ORDER, BY_ID, loadLevel as fetchLevel } from './mystery/levels.js?v=68';   // [EXPAND] index + per-chunk loader
+import { AREAS as LEVEL_AREAS, ORDER, BY_ID, loadLevel as fetchLevel } from './mystery/levels.js?v=69';   // [EXPAND] index + per-chunk loader
 import {
   check, deduce, clueText, thiefOf, itemInfo, itemName, roomName, treasureCardText,
   CLUE_HELP, FURNITURE, TREASURES,
-} from './mystery-logic.js?v=68';
-import { CHARACTERS, SFX, MUSIC, AREA_STYLE } from './mystery/manifest.js?v=68';
-import { initCoop } from './mystery-coop.js?v=68';   // [COOP] online "ביחד" mode
-import { createBoard, treasureSprite } from './mystery-board.js?v=68';   // [SIMPLE-UI] flat 2D board
+} from './mystery-logic.js?v=69';
+import { CHARACTERS, SFX, MUSIC, AREA_STYLE } from './mystery/manifest.js?v=69';
+import { initCoop } from './mystery-coop.js?v=69';   // [COOP] online "ביחד" mode
+import { createBoard, treasureSprite, furnSprite } from './mystery-board.js?v=69';   // [SIMPLE-UI] flat 2D board
 
-export const VERSION = 68;
+export const VERSION = 69;
 const params = new URLSearchParams(location.search);
 const debugOn = params.get('debug') === '1';
 
@@ -158,6 +158,10 @@ function say(text, kind = '', ms = 0) {
   const m = $('#msg'); m.textContent = text; m.className = 'msg' + (kind ? ' ' + kind : '');
   clearTimeout(msgTimer);
   if (ms) msgTimer = setTimeout(() => say(instr), ms);
+}
+function sayHTML(html, ms) {   // [FURNITURE-CLARITY] same line, with a small picture (long press "what is this?")
+  const m = $('#msg'); m.innerHTML = html; m.className = 'msg info';
+  clearTimeout(msgTimer); msgTimer = setTimeout(() => say(instr), ms);
 }
 /** the standing instruction of the message line (shown whenever no temporary message is up) */
 function setInstr(text) { instr = text; if (!msgTimer || $('#msg').className === 'msg') say(text); }
@@ -332,6 +336,7 @@ function ensureScene() {
   const api = createBoard($('#stage'), { floorOf: (area, type) => ((AREA_STYLE[area] || {}).floors || {})[type] });
   api.onCellTap(onCellTap);
   api.onCellDrag(onCellDrag);
+  api.onCellLongPress(onCellLong);
   SC = api;
   scenePromise = Promise.resolve(api);
   return scenePromise;
@@ -635,6 +640,55 @@ function onCellDrag(r, c, phase) {
 }
 function closeClueHelp() { $('#clue-pop').hidden = true; }
 
+// ---------------------------------------------------------------- [FURNITURE-CLARITY] "what is this?"
+// long press (≈450 ms) / right-click on a board cell: its name in the message line. Never places or marks anything.
+const ON_WORDS = { sit: 'לשבת', lie: 'לשכב', stand: 'לעמוד' };
+/** 'אפשר לשבת עליו' / 'חוסם – אי אפשר לעמוד עליה' (from the logic data, so it always matches the rules) */
+function furnStatus(type) {
+  const F = FURNITURE[type]; if (!F) return '';
+  const on = gv(F.g, 'עליו', 'עליה');
+  return F.block ? `${gv(F.g, 'חוסם', 'חוסמת')}, אי אפשר לעמוד ${on}` : `אפשר ${ON_WORDS[F.on] || 'לעמוד'} ${on}`;
+}
+const furnIcon = type => `<img class="msg-ic" src="${furnSprite(type)}" alt="" draggable="false">`;
+let longTimer = 0;
+function onCellLong(r, c, info = {}) {
+  if (!G.level || openModals() || curScreen !== 'game') return;
+  closeClueHelp();
+  const L = G.level, f = info.furniture || G.fAt[key(r, c)] || null, F = f && FURNITURE[f.type];
+  const room = roomName(L, L.cells[r][c]);
+  const who = [idAt(r, c), ...(info.ghosts || []).map(g => g.id)].filter((v, i, a) => v && a.indexOf(v) === i);
+  let html, cells = [[r, c]], kind = 'hover';
+  if (who.length) {
+    const names = who.map(id => (id === 'T' ? `האוצר: ${esc(itemName(L, id))}` : esc(itemName(L, id)))).join(' · ');
+    html = `<b>${names}</b>${F ? ` · על ${esc(F.def)}` : ''} · ${esc(room)}`;
+  } else if (F) {
+    html = `${furnIcon(f.type)}<b>${esc(F.name)}</b> – ${furnStatus(f.type)}`;
+  } else {
+    html = `<b>${esc(room)}</b>`;
+    kind = 'room'; cells = [];
+    for (let rr = 0; rr < L.n; rr++) for (let cc = 0; cc < L.n; cc++) if (L.cells[rr][cc] === L.cells[r][c]) cells.push([rr, cc]);
+  }
+  sfx('select', 0.4);
+  sayHTML(html, 3400);
+  SC.highlightCells([], 'hover'); SC.highlightCells([], 'room');
+  SC.highlightCells(cells, kind);
+  clearTimeout(longTimer);
+  longTimer = setTimeout(() => { if (SC) { SC.highlightCells([], 'hover'); SC.highlightCells([], 'room'); } }, 1600);
+}
+// ☰ → מקרא: the furniture of THIS level, picture + name + blocking / walkable
+function openLegend() {
+  const L = G.level; if (!L) return;
+  const types = [...new Set((L.furniture || []).map(f => f.type))].filter(t => FURNITURE[t]);
+  types.sort((a, b) => (FURNITURE[a].block - FURNITURE[b].block) || FURNITURE[a].name.localeCompare(FURNITURE[b].name, 'he'));
+  $('#legend-list').innerHTML = types.length ? types.map(t => {
+    const F = FURNITURE[t];
+    return `<li class="${F.block ? 'blk' : 'walk'}"><img src="${furnSprite(t)}" alt="" draggable="false"><span><b>${esc(F.name)}</b><small>${furnStatus(t)}</small></span></li>`;
+  }).join('') : '<li class="none">אין רהיטים בתעלומה הזאת</li>';
+  $('#legend').hidden = false;
+}
+$('#legend-close').onclick = $('#legend-x').onclick = () => { $('#legend').hidden = true; };
+
+
 // ---------------------------------------------------------------- tools
 function setMode(m, silent) {
   G.mode = m;
@@ -674,6 +728,7 @@ $('#menu-reset').onclick = async () => {
   closeHint(); sfx('undo'); refresh(false);
 };
 $('#menu-help').onclick = () => { $('#menu').hidden = true; openHowto(); };
+$('#menu-legend').onclick = () => { $('#menu').hidden = true; openLegend(); };
 $('#menu-settings').onclick = () => { $('#menu').hidden = true; openSettings(); };
 $('#menu-map').onclick = () => { $('#menu').hidden = true; $('#btn-game-back').onclick(); };
 $('#btn-hint').onclick = () => { if (coach && !coach.allowTools()) { coachNudge(); return; } giveHint(); };
@@ -867,10 +922,11 @@ function openHowto() {
       <li>לוחצים על כרטיס של חשוד (או של האוצר), ואז על משבצת בלוח.</li>
       <li>לחיצה על דמות שכבר בלוח מוציאה אותה. אפשר גם לגרור אותה למשבצת אחרת.</li>
       <li>כשהכפתור <b>✕ סימון</b> דלוק, לוחצים או מחליקים אצבע על משבצות כדי לסמן שאי אפשר לעמוד שם.</li>
-      <li>שמות החדרים מופיעים מתחת ללוח לפי הצבע. לחיצה על שם של חדר מסמנת אותו בלוח.</li>
+      <li>שם החדר כתוב בפינה שלו בלוח (לחיצה ארוכה על משבצת ריקה מראה את כל החדר).</li>
       <li>✕ אדום = סימון שלכם. ✕ אפור = סימון אוטומטי בשורה ובעמודה של מי שכבר הוצב.</li>
       <li>לחיצה ארוכה על כרטיס מסבירה בדיוק מה הרמז אומר.</li>
-      <li>☰ תפריט: התחלה מחדש, הגדרות וחזרה למפה.</li>
+      <li>לא בטוחים מה יש במשבצת? <b>לחיצה ארוכה</b> עליה אומרת מה זה (כיסא, ספסל…) ואם אפשר לעמוד עליו.</li>
+      <li>☰ תפריט: מקרא (כל הרהיטים בשלב), התחלה מחדש, הגדרות וחזרה למפה.</li>
       <li>💡 רמז מראה את הצעד ההגיוני הבא – אבל עולה כוכב. משבצות שרמז פסל רק לחשוד אחד נשמרות אצלו: בחרו את הכרטיס שלו והן יוצגו כהות.</li>
     </ul>
     <h3>מילון הרמזים</h3><dl>${defs.map(([t, d]) => `<dt>${esc(t)}</dt><dd>${esc(d)}</dd>`).join('')}</dl>
@@ -1056,7 +1112,7 @@ if (debugOn) {
   if (params.has('level')) { debugUnlocked = true; if (!location.hash) history.replaceState(null, '', `#play-${params.get('level')}`); }
   // ?debug=1&coop=c17 – open a level of the CO-OP pool (mystery/coop/, never loaded by the solo game) for testing
   window.__mystery.openCoop = async (id) => {
-    const C = await import('./mystery/coop/index.js?v=68');
+    const C = await import('./mystery/coop/index.js?v=69');
     const lv = await C.loadLevel(id);
     if (!lv) { toast('אין שלב שיתופי ' + id, 'bad'); return null; }
     await openLevel(-1, lv);

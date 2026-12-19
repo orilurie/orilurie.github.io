@@ -9,14 +9,17 @@
 //   api.setSelected(id|null)                        gold ring around a placed token
 //   api.setGhosts(list, marks)                      [COOP] partners' pieces [{id,r,c,color}] + ✓/❓ badges [{r,c,ok,colors}]
 //   api.onCellTap(cb(r,c))  api.onCellDrag(cb(r,c,phase:'start'|'move'|'end'))
+//   api.onCellLongPress(cb(r,c,{ghosts}))   [FURNITURE-CLARITY] press ≈450 ms without moving, or right-click: "what is this?"
+//                                           (never a tap: nothing is placed or marked)
 //   api.playWin(thief) → Promise   api.playWrong(ids) → Promise   (calm: outlines only, no camera / confetti)
 //   api.project(r,c) → {x,y} px in the container    api.cellAt(clientX, clientY) → [r,c]|null
 //   api.roomColor(roomId) → css colour of the room's floor
 // Room names: a small tag in the bottom-left corner of each room, moved to the next free cell when a piece stands there.
 //   api.resize()  api.destroy()   (+ no-op setQuality / setLabels / resetView kept for old callers)
-// Art: furniture + treasure sprites pre-rendered from the 3D models (mystery/sprites/*.webp, made offline by mystery/tools/sprites.cjs),
+// Art: furniture + treasure sprites pre-rendered from the 3D models (mystery/sprites/*.webp, made offline by mystery/tools/sprites.cjs;
+//   furniture = one 3/4-view icon per type, see mystery/tools/sprite-looks.js),
 // characters = their portrait webp in a round token.
-import { CHARACTERS, FURNITURE_MODELS, ASSET_VERSION } from './mystery/manifest.js?v=68';
+import { CHARACTERS, ASSET_VERSION } from './mystery/manifest.js?v=69';
 
 const V = '?v=' + ASSET_VERSION;
 const key = (r, c) => `${r},${c}`;
@@ -24,12 +27,9 @@ const norm = v => (Array.isArray(v) ? key(v[0], v[1]) : String(v));
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
-/** sprite file of a furniture type in an area (per-area model variants and area-tinted rugs have their own file) */
-export function furnSprite(type, area) {
-  const d = FURNITURE_MODELS[type];
-  const own = d && (d.recolor || (d.area && d.area[area]));
-  return `mystery/sprites/f-${type}${own ? '-' + area : ''}.webp${V}`;
-}
+/** sprite file of a furniture type. [FURNITURE-CLARITY v69] one look per type in every area (mystery/tools/sprite-looks.js),
+ *  so a chair always looks like the same chair; the area argument is kept for old callers and ignored. */
+export function furnSprite(type) { return `mystery/sprites/f-${type}.webp${V}`; }
 export const treasureSprite = type => `mystery/sprites/t-${type}.webp${V}`;
 
 // floors: our area textures (AREA_STYLE[area].floors[roomType] = {kind, a, b}), drawn flat with CSS patterns (mystery.css .fk-*)
@@ -62,7 +62,8 @@ export function createBoard(container, opts = {}) {
 
   let L = null, N = 0, cs = 40, area = 'grandma';
   let place = {}, prevPlace = {}, marks = new Set(), autoMarks = new Set(), sel = null, ghosts = [], gMarks = [];
-  let tapCb = null, dragCb = null;
+  let tapCb = null, dragCb = null, longCb = null;
+  const LONG_MS = 450;
   const hl = {};
   const fAt = new Map();
   const roomCol = new Map();
@@ -118,7 +119,7 @@ export function createBoard(container, opts = {}) {
       if (f) {
         el.classList.add(f.block ? 'blk' : 'walk');
         const im = document.createElement('img'); im.className = 'bd-f'; im.alt = ''; im.draggable = false; im.decoding = 'async';
-        im.src = furnSprite(f.type, area);
+        im.src = furnSprite(f.type);
         el.appendChild(im);
       }
       const dyn = document.createElement('div'); dyn.className = 'bd-dyn'; el.appendChild(dyn);
@@ -227,14 +228,21 @@ export function createBoard(container, opts = {}) {
     return r >= 0 && c >= 0 && r < N && c < N ? [r, c] : null;
   }
   let g = null;
+  const ghostsAt = (r, c) => ghosts.filter(x => x.r === r && x.c === c);
+  const fireLong = (cell) => { if (cell && longCb) longCb(cell[0], cell[1], { ghosts: ghostsAt(cell[0], cell[1]), furniture: fAt.get(key(cell[0], cell[1])) || null }); };
   grid.addEventListener('pointerdown', e => {
     if (!L || (e.pointerType === 'mouse' && e.button !== 0)) return;
     try { grid.setPointerCapture(e.pointerId); } catch {}
+    if (g) clearTimeout(g.timer);
     g = { x: e.clientX, y: e.clientY, cell: cellAt(e.clientX, e.clientY), mode: 'tap', last: null, id: e.pointerId };
+    // long press = "what is this?" (shows a name, never places / marks anything)
+    const me = g;
+    if (g.cell) g.timer = setTimeout(() => { if (g === me && me.mode === 'tap') { me.mode = 'long'; fireLong(me.cell); } }, LONG_MS);
   });
   grid.addEventListener('pointermove', e => {
     if (!g || e.pointerId !== g.id) return;
     if (g.mode === 'tap' && g.cell && Math.hypot(e.clientX - g.x, e.clientY - g.y) > Math.min(10, cs * 0.25)) {
+      clearTimeout(g.timer);
       g.mode = 'drag'; g.last = g.cell; dragCb && dragCb(g.cell[0], g.cell[1], 'start');
     }
     if (g.mode === 'drag') {
@@ -244,13 +252,15 @@ export function createBoard(container, opts = {}) {
   });
   const up = e => {
     if (!g || e.pointerId !== g.id) return;
-    const s = g; g = null;
+    const s = g; g = null; clearTimeout(s.timer);
     if (s.mode === 'tap') { const c = s.cell; if (c && tapCb && e.type === 'pointerup') tapCb(c[0], c[1]); }
-    else dragCb && dragCb(s.last[0], s.last[1], 'end');
+    else if (s.mode === 'drag') dragCb && dragCb(s.last[0], s.last[1], 'end');
+    // mode 'long': the press only showed a name
   };
   grid.addEventListener('pointerup', up);
   grid.addEventListener('pointercancel', up);
-  grid.addEventListener('contextmenu', e => e.preventDefault());
+  // desktop: right-click = the same "what is this?" as a long press (touch long presses are handled by the timer above)
+  grid.addEventListener('contextmenu', e => { e.preventDefault(); if (e.button === 2 && (!e.pointerType || e.pointerType === 'mouse') && !(g && g.mode === 'long')) fireLong(cellAt(e.clientX, e.clientY)); });
   // the board handles touches itself (pointer events): no browser gestures, so a fast ✕ swipe can't start a fling
   // that would swallow the next tap on a button
   for (const t of ['touchstart', 'touchmove']) grid.addEventListener(t, e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
@@ -258,7 +268,7 @@ export function createBoard(container, opts = {}) {
   const preloaded = new Set();
   function preloadLevel(lv) {
     if (!lv) return;
-    const urls = (lv.furniture || []).map(f => furnSprite(f.type, lv.area)).concat(lv.treasure ? [treasureSprite(lv.treasure.type)] : [])
+    const urls = (lv.furniture || []).map(f => furnSprite(f.type)).concat(lv.treasure ? [treasureSprite(lv.treasure.type)] : [])
       .concat((lv.suspects || []).map(s => (CHARACTERS[s.charKey] || CHARACTERS.char0).portrait));
     for (const u of urls) if (!preloaded.has(u)) { preloaded.add(u); const im = new Image(); im.decoding = 'async'; im.src = u; }
   }
@@ -291,6 +301,7 @@ export function createBoard(container, opts = {}) {
     setGhosts(list, m) { ghosts = list || []; gMarks = m || []; draw(); },
     onCellTap(cb) { tapCb = cb; },
     onCellDrag(cb) { dragCb = cb; },
+    onCellLongPress(cb) { longCb = cb; },
     async playWin(thief) {
       // calm: outline the thief and the treasure for a moment, then the UI shows its dialog
       if (L && thief && place[thief] && place.T) { hl.ok = new Set([key(...place[thief]), key(...place.T)]); draw(); }

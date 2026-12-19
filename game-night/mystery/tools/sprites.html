@@ -9,9 +9,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { MODELS, CHAR_SCALE, FURNITURE_MODELS, TREASURE_MODELS, AREA_STYLE } from './mystery/manifest.js?v=68';
-import { buildProp } from './mystery/props.js?v=68';
-import './mystery/props2.js?v=68';
+import { MODELS, CHAR_SCALE, FURNITURE_MODELS, TREASURE_MODELS, AREA_STYLE } from './mystery/manifest.js?v=69';
+import { buildProp } from './mystery/props.js?v=69';
+import './mystery/props2.js?v=69';
 const SIZE = 256;
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
 renderer.setSize(SIZE, SIZE); renderer.setPixelRatio(1);
@@ -38,7 +38,7 @@ function buildParts(parts, seed) {
     else if (name.startsWith('proc:')) obj = buildProp(THREE, name.slice(5), { node: nodeClone, seed });
     else obj = nodeClone(name);
     if (!obj) { console.warn('missing', name); continue; }
-    if (o.s) obj.scale.multiplyScalar(o.s); if (o.sy) obj.scale.y *= o.sy;
+    if (o.s) obj.scale.multiplyScalar(o.s); if (o.sy) obj.scale.y *= o.sy; if (o.sx) obj.scale.x *= o.sx; if (o.sz) obj.scale.z *= o.sz; if (o.rx) obj.rotation.x += o.rx;
     obj.position.x += o.x || 0; obj.position.y += o.y || 0; obj.position.z += o.z || 0; if (o.ry) obj.rotation.y += o.ry;
     g.add(obj);
   }
@@ -74,5 +74,51 @@ window.render = (kind, type, area, tilt) => {
   x.drawImage(renderer.domElement, 0, 0, 128, 128);
   return { url: c.toDataURL('image/webp', 0.85), scale: hh };
 };
+
+// [FURNITURE-CLARITY v69] icon-like look: 3/4 view (tilt° from vertical, yaw° turned), optional recolour, dark outline + soft
+// drop shadow so the silhouette reads on any floor. look = {parts, tilt, yaw, tint, mats:{regex:colour}, s}
+const OUT = 128, PAD = 9;
+function silhouette(src, col, w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d');
+  x.drawImage(src, 0, 0, w, h); x.globalCompositeOperation = 'source-in'; x.fillStyle = col; x.fillRect(0, 0, w, h); return c; }
+window.renderLook = (kind, look) => {
+  const g0 = buildParts(look.parts, 7);
+  const g = new THREE.Group(); g.add(g0);
+  if (kind === 'T') g.scale.multiplyScalar(1.3);
+  const tint = (o, col, k) => { o.material = o.material.clone(); const c = new THREE.Color(col); o.material.color.lerp(c, k); if (o.material.map && k >= 1) o.material.map = null; };
+  g.traverse(o => { if (!o.isMesh || !o.material) return;
+    if (Array.isArray(o.material)) return;
+    if (look.mats) for (const re in look.mats) if (new RegExp(re, 'i').test(o.material.name)) { const v = [].concat(look.mats[re]); tint(o, v[0], v[1] != null ? v[1] : 1); }
+    if (look.tint) tint(o, look.tint[0], look.tint[1]);
+  });
+  g0.rotation.y = (look.yaw || 0) * Math.PI / 180;
+  const bb = new THREE.Box3().setFromObject(g); const span = Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z);
+  if (span > 0.94 && isFinite(span)) g.scale.multiplyScalar(0.94 / span);
+  scene.add(g); g.updateMatrixWorld(true);
+  const t = (look.tilt != null ? look.tilt : 40) * Math.PI / 180;
+  const cam = new THREE.OrthographicCamera(-.5, .5, .5, -.5, .01, 50);
+  cam.position.set(0, 10 * Math.cos(t), 10 * Math.sin(t)); cam.lookAt(0, 0, 0); cam.updateMatrixWorld();
+  // tight fit on the projected mesh vertices (bbox corners leave too much air on round things)
+  let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9; const v = new THREE.Vector3();
+  g.traverse(o => { if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return; const pos = o.geometry.attributes.position;
+    const step = Math.max(1, Math.floor(pos.count / 4000));
+    for (let i = 0; i < pos.count; i += step) { v.fromBufferAttribute(pos, i); if (o.isSkinnedMesh) o.applyBoneTransform(i, v); v.applyMatrix4(o.matrixWorld).applyMatrix4(cam.matrixWorldInverse);
+      minX = Math.min(minX, v.x); maxX = Math.max(maxX, v.x); minY = Math.min(minY, v.y); maxY = Math.max(maxY, v.y); } });
+  const cy = (minY + maxY) / 2, cx = (minX + maxX) / 2, hh = Math.max(maxY - minY, maxX - minX) / 2 * 1.02;
+  Object.assign(cam, { left: cx - hh, right: cx + hh, top: cy + hh, bottom: cy - hh }); cam.updateProjectionMatrix();
+  renderer.render(scene, cam);
+  scene.remove(g);
+  // 2D post: model scaled into the inner box, outline = dilated dark silhouette, shadow = blurred offset silhouette
+  const inner = OUT - 2 * PAD, src = renderer.domElement;
+  const m = document.createElement('canvas'); m.width = m.height = inner; const mx = m.getContext('2d'); mx.imageSmoothingQuality = 'high'; mx.drawImage(src, 0, 0, inner, inner);
+  const c = document.createElement('canvas'); c.width = c.height = OUT; const x = c.getContext('2d');
+  const dark = silhouette(m, look.outline || 'rgba(38,28,22,1)', inner, inner);
+  x.save(); x.filter = 'blur(3px)'; x.globalAlpha = .45; x.drawImage(silhouette(m, '#000', inner, inner), PAD + 1, PAD + 5); x.restore();
+  const R = look.ow != null ? look.ow : 3.2;
+  for (let a = 0; a < 16; a++) x.drawImage(dark, PAD + R * Math.cos(a * Math.PI / 8), PAD + R * Math.sin(a * Math.PI / 8));
+  x.drawImage(m, PAD, PAD);
+  return { url: c.toDataURL('image/webp', 0.86) };
+};
+window.mats = parts => { const g = buildParts(parts, 7); const s = new Set(); g.traverse(o => { if (o.isMesh && o.material) s.add(o.material.name + ':' + '#' + o.material.color.getHexString()); }); return [...s]; };
+window.nodes = () => [...FURN.keys()];
 window.ready = true;
 </script></body></html>
