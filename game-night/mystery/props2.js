@@ -1,7 +1,7 @@
 // "מי עשה את זה?" – procedural props for the 7 extra areas [EXPAND]
 // Same contract as props.js: each builder returns an Object3D that fits one cell, stands on y=0, faces +z (south).
 // Registered into props.js' builder table (registerProps), so 'proc:<name>' parts in manifest.js just work.
-import { registerProps, PROP_HELPERS } from './props.js?v=66';
+import { registerProps, PROP_HELPERS } from './props.js?v=67';
 
 const { M, box, cyl, canvasTex, cachedTex } = PROP_HELPERS;
 const GOLD = (THREE) => M(THREE, '#f2bf3a', { m: 0.75, r: 0.28, e: '#5a3a00', ei: 0.35 });
