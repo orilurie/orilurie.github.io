@@ -46,7 +46,7 @@ const FURN_EMOJI = {
   wardrobe: '🚪', dresser: '🗄️', barrel: '🛢️', crate: '📦', chest: '🧰', clock: '🕰️', tree: '🌳', flowerbed: '🌷',
   sewing: '🧵', piano: '🎹', statue: '🗿', armor: '🛡️', globe: '🌍', harp: '🎼', fireplace: '🔥', umbrella: '⛱️',
   sandcastle: '🏰', palm: '🌴', surfboard: '🏄', boat: '⛵', toybox: '🧸',
-  armchair: '💺', sofa: '🛋️', bed: '🛏️', rug: '🟪', chair: '🪑', bench: '🪑', sunbed: '🏖️', towel: '🧺', hammock: '🪢', rocking: '🪑',
+  armchair: '💺', sofa: '🛋️', bed: '🛏️', rug: '', chair: '🪑', bench: '🪑', sunbed: '🏖️', towel: '🧺', hammock: '🪢', rocking: '🪑',
 };
 const areaName = a => (AREA_STYLE[a] && AREA_STYLE[a].name) || a;
 
@@ -210,6 +210,7 @@ function renderMap() {
     if (g && g.area === l.area) g.idx.push(i); else groups.push({ area: l.area, idx: [i] });
   });
   const cur = currentIndex();
+  if (SC) preloadSoon(cur); else if (scenePromise) scenePromise.then(() => preloadSoon(cur)).catch(() => {});
   const html = groups.map(g => {
     const ui = AREA_UI[g.area] || { emoji: '🏠', a1: '#8a6ad8', a2: '#4b2f99', sub: '' };
     const got = g.idx.reduce((a, i) => a + ((levelRec(LEVELS[i].id) || {}).stars || 0), 0);
@@ -269,11 +270,11 @@ function ensureScene() {
   return scenePromise;
 }
 
-function snapshot() { return { p: JSON.stringify(G.placement), m: [...G.marks] }; }
+function snapshot() { return { p: JSON.stringify(G.placement), m: [...G.marks], e: JSON.stringify(G.elim || {}) }; }
 function pushUndo() { G.undo.push(snapshot()); if (G.undo.length > 200) G.undo.shift(); updateTools(); }
 function saveCur() {
   if (!G.level || G.done) return;
-  SAVE.cur = { id: G.level.id, placement: G.placement, marks: [...G.marks], hints: G.hints, time: Math.round(G.time) };
+  SAVE.cur = { id: G.level.id, placement: G.placement, marks: [...G.marks], elim: G.elim, hints: G.hints, time: Math.round(G.time) };
   persist();
 }
 const idAt = (r, c) => Object.keys(G.placement).find(id => G.placement[id][0] === r && G.placement[id][1] === c) || null;
@@ -285,11 +286,11 @@ async function openLevel(i) {
   show('game');
   closeHint(); endCoach(true);
   $('#win').hidden = true;
-  Object.assign(G, { i, level, placement: {}, marks: new Set(), undo: [], sel: null, hints: 0, time: 0, done: false, lastWrongKey: '' });
+  Object.assign(G, { i, level, placement: {}, marks: new Set(), elim: {}, undo: [], sel: null, hints: 0, time: 0, done: false, lastWrongKey: '' });
   G.blocked = new Set(level.furniture.filter(f => f.block).map(f => key(f.r, f.c)));
   G.fAt = {}; for (const f of level.furniture) G.fAt[key(f.r, f.c)] = f;
   if (SAVE.cur && SAVE.cur.id === level.id) {
-    G.placement = SAVE.cur.placement || {}; G.marks = new Set(SAVE.cur.marks || []); G.hints = SAVE.cur.hints || 0; G.time = SAVE.cur.time || 0;
+    G.placement = SAVE.cur.placement || {}; G.marks = new Set(SAVE.cur.marks || []); G.elim = SAVE.cur.elim || {}; G.hints = SAVE.cur.hints || 0; G.time = SAVE.cur.time || 0;
   }
   setMode('place', true);
   $('#g-area').textContent = `${(AREA_UI[level.area] || {}).emoji || ''} ${areaName(level.area)} · שלב ${level.id}`;
@@ -309,9 +310,28 @@ async function openLevel(i) {
   refresh(false);
   $('#stage-load').classList.add('gone');
   if (level.tutorial && !SAVE.tutDone && !Object.keys(G.placement).length) startCoach();
+  else if (level.n >= 7 && SC && !SC.isFallback && !SAVE.zoomTip && matchMedia('(pointer: coarse)').matches) {
+    SAVE.zoomTip = true; persist();
+    setTimeout(() => toast('לוח גדול! 🤏 צביטה בשתי אצבעות מקרבת לחדר, 🎯 מחזיר.', '', 4200), 900);
+  }
 }
 
 // ---------------------------------------------------------------- display marks / live conflicts
+// manual ✕ (player's own) and auto ✕ (row/col of placed pieces) – drawn in two styles
+function marksSplit() {
+  const manual = new Set(), auto = new Set();
+  const occ = new Set(Object.values(G.placement).map(v => key(v[0], v[1])));
+  for (const k of G.marks) if (!occ.has(k)) manual.add(k);
+  if (SET.autoX) {
+    const n = G.level.n;
+    for (const id in G.placement) {
+      const [r, c] = G.placement[id];
+      for (let k = 0; k < n; k++) for (const kk of [key(r, k), key(k, c)]) if (!occ.has(kk) && !G.blocked.has(kk) && !manual.has(kk)) auto.add(kk);
+    }
+  }
+  return { manual, auto };
+}
+function showMarks() { const { manual, auto } = marksSplit(); SC.setMarks(manual, auto); }
 function displayMarks() {
   const out = new Set();
   const occ = new Set(Object.values(G.placement).map(v => key(v[0], v[1])));
@@ -337,11 +357,13 @@ function liveConflicts() {
 function refresh(animateCheck = true) {
   if (!G.level || !SC) { renderCards(); return; }
   SC.setPlacement({ ...G.placement });
-  SC.setMarks(displayMarks());
+  showMarks();
   SC.setSelected(G.sel && G.placement[G.sel] ? G.sel : null);
   const { res, bad } = liveConflicts();
   SC.highlightCells([...bad].map(id => G.placement[id]), 'error');
   SC.highlightCells(G.sel && G.placement[G.sel] ? [G.placement[G.sel]] : [], 'select');
+  const el = G.sel && !G.placement[G.sel] && G.elim && G.elim[G.sel];
+  SC.highlightCells(el ? el.map(k => k.split(',').map(Number)).filter(([r, c]) => !idAt(r, c) && !G.marks.has(key(r, c))) : [], 'dim');
   renderCards(bad);
   updateTools();
   saveCur();
@@ -368,6 +390,7 @@ async function evaluate(res) {
     } else if (cf.type === 'row' || cf.type === 'col') { cf.who.forEach(w => who.add(w)); lines.push(cf.type === 'row' ? 'שתי דמויות באותה שורה!' : 'שתי דמויות באותה עמודה!'); }
   }
   sfx('wrong');
+  closeHint();
   SC.highlightCells([...who].filter(w => G.placement[w]).map(w => G.placement[w]), 'error');
   renderCards(new Set(who), badClues, badGlobals);
   toast(`🤔 משהו לא מסתדר… ${lines[0] || ''}`, 'bad', 4200);
@@ -494,6 +517,7 @@ function onCellTap(r, c, floor) {
   if (G.sel && G.mode === 'place' && Array.isArray(floor) && (floor[0] !== r || floor[1] !== c) && !idAt(floor[0], floor[1])) [r, c] = floor;
   closeClueHelp();
   if (coach && !coach.allowCell(r, c)) { coachNudge(); return; }
+  if (curHint) closeHint();
   const occ = idAt(r, c);
   if (G.mode === 'x') {
     if (occ) { selectItem(occ); return; }
@@ -524,19 +548,20 @@ let drag = null;
 function onCellDrag(r, c, phase) {
   if (!G.level || G.done || openModals()) return;
   if (phase === 'start') {
+    if (curHint) closeHint();
     const occ = idAt(r, c);
     if (occ && G.mode === 'place' && !coach) { drag = { kind: 'move', id: occ, from: [r, c], last: [r, c] }; SC.highlightCells([[r, c]], 'hover'); return; }
     if (coach && !coach.allowDrag()) { drag = null; return; }
     if (occ) { drag = null; return; }
     pushUndo();
     drag = { kind: 'paint', val: !G.marks.has(key(r, c)), changed: false };
-    if (toggleMark(r, c, drag.val)) { drag.changed = true; sfx('x', 0.6); SC.setMarks(displayMarks()); }
+    if (toggleMark(r, c, drag.val)) { drag.changed = true; sfx('x', 0.6); showMarks(); }
     return;
   }
   if (!drag) return;
   if (phase === 'move') {
     if (drag.kind === 'paint') {
-      if (toggleMark(r, c, drag.val)) { drag.changed = true; sfx('x', 0.45, 1 + Math.random() * 0.15); SC.setMarks(displayMarks()); }
+      if (toggleMark(r, c, drag.val)) { drag.changed = true; sfx('x', 0.45, 1 + Math.random() * 0.15); showMarks(); }
     } else { drag.last = [r, c]; SC.highlightCells([[r, c]], 'hover'); }
     return;
   }
@@ -566,13 +591,13 @@ function updateTools() {
 $('#btn-undo').onclick = () => {
   if (coach && !coach.allowTools()) { coachNudge(); return; }
   const s = G.undo.pop(); if (!s || G.done) return;
-  G.placement = JSON.parse(s.p); G.marks = new Set(s.m); G.lastWrongKey = '';
+  G.placement = JSON.parse(s.p); G.marks = new Set(s.m); G.elim = s.e ? JSON.parse(s.e) : {}; G.lastWrongKey = '';
   sfx('undo'); refresh(false);
 };
 $('#btn-reset').onclick = async () => {
   if (coach && !coach.allowTools()) { coachNudge(); return; }
   if (!(await confirmBox('להתחיל את התעלומה מחדש? כל ההצבות והסימונים יימחקו.'))) return;
-  pushUndo(); G.placement = {}; G.marks = new Set(); G.sel = null; G.lastWrongKey = '';
+  pushUndo(); G.placement = {}; G.marks = new Set(); G.elim = {}; G.sel = null; G.lastWrongKey = '';
   closeHint(); sfx('undo'); refresh(false);
 };
 $('#btn-view').onclick = () => { SC && SC.resetView && SC.resetView(); sfx('toggle', 0.5); };
@@ -583,11 +608,14 @@ $('#btn-settings-game').onclick = () => openSettings();
 
 // ---------------------------------------------------------------- hints
 let curHint = null;
+// "ל" + name: "השף פייר" → "לשף פייר", "דנה" → "לדנה"
+const refName = (L, id) => { const n = itemName(L, id); return /^ה/.test(n) ? n.slice(1) : n; };
 function giveHint() {
   if (!G.level || G.done) return;
   closeHint();
   const L = G.level;
-  const h = deduce(L, { placement: G.placement, marks: [...displayMarks()] });
+  const h = deduce(L, { placement: G.placement, marks: [...displayMarks()], elim: G.elim });
+  if (G.sel) { G.sel = null; $('#ph-hint').textContent = 'בחרו כרטיס ← לחצו על משבצת'; refresh(false); }   // no stale dimmed cells under the hint
   curHint = h;
   if (h.type === 'done') { toast(h.text || 'כל הדמויות במקום!'); curHint = null; return; }
   if (!L.tutorial) G.hints++;
@@ -597,7 +625,14 @@ function giveHint() {
   apply.hidden = false;
   if (h.type === 'eliminate') {
     SC.highlightCells(h.cells, 'hint');
-    apply.textContent = `סמנו ✕ (${h.cells.length})`;
+    if (h.row != null || h.col != null) {
+      const line = []; for (let k = 0; k < L.n; k++) line.push(h.row != null ? [h.row, k] : [k, h.col]);
+      SC.highlightCells(line, 'line');
+    }
+    // the ruled-out cells hold only for this item: they are kept as its own notes (shown dimmed when its card is selected);
+    // cells that nobody unplaced can use any more also get a real ✕
+    const nx = (h.xCells || []).length;
+    apply.textContent = nx ? `רשמו ✕ (${nx})` : `רשמו ל${refName(L, h.who)}`;
     markHintClue(h);
   } else if (h.type === 'place') {
     SC.highlightCells([h.cell], 'hint');
@@ -611,6 +646,8 @@ function giveHint() {
   const left = Math.max(1, 3 - G.hints);
   $('#hb-text').textContent = text + (L.tutorial ? '' : `  (נשארו ${'⭐'.repeat(left)})`);
   box.hidden = false;
+  document.body.classList.add('hint-open');
+  box.scrollIntoView && box.scrollIntoView({ block: 'nearest' });
   updateTools(); saveCur();
 }
 function markHintClue(h) {
@@ -626,8 +663,11 @@ function flashCard(id) {
   if (el) { el.classList.add('hintc'); el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
 }
 function closeHint() {
+  const was = !$('#hintbox').hidden;
   $('#hintbox').hidden = true; curHint = null;
-  if (SC && SC.highlightCells) SC.highlightCells([], 'hint');
+  document.body.classList.remove('hint-open');
+  if (SC && SC.highlightCells) { SC.highlightCells([], 'hint'); SC.highlightCells([], 'line'); }
+  if (was && SC && SC.resize) setTimeout(() => SC && SC.resize(), 30);
   $$('#cards .hint').forEach(e => e.classList.remove('hint'));
   $$('#cards .hintc').forEach(e => e.classList.remove('hintc'));
 }
@@ -635,7 +675,20 @@ $('#hb-close').onclick = () => { closeHint(); refresh(false); };
 $('#hb-apply').onclick = () => {
   const h = curHint; closeHint();
   if (!h) return;
-  if (h.type === 'eliminate') { pushUndo(); for (const [r, c] of h.cells) toggleMark(r, c, true); sfx('x'); refresh(false); }
+  if (h.type === 'eliminate') {
+    pushUndo();
+    const mine = new Set(G.elim[h.who] || []);
+    for (const [r, c] of h.cells) mine.add(key(r, c));
+    G.elim = { ...G.elim, [h.who]: [...mine] };
+    for (const [r, c] of h.xCells || []) toggleMark(r, c, true);
+    sfx('x');
+    // show the item's notes right away: select it (its ruled-out cells are drawn dimmed)
+    if (!G.placement[h.who]) {
+      G.sel = h.who; if (G.mode !== 'place') setMode('place', true);
+      $('#ph-hint').textContent = `כהה = נפסל ל${refName(G.level, h.who)}`;
+    }
+    refresh(false);
+  }
   else if (h.type === 'place') place(h.who, h.cell[0], h.cell[1]);
   else if (h.type === 'wrong') { G.sel = null; removeItem(h.who); }
 };
@@ -677,17 +730,21 @@ async function win() {
   wirePortraitFallback($('#win-portrait'));
   $('#win-text').innerHTML = `<b>${esc(I.name)}</b> ${gv(I.g, 'גנב', 'גנבה')} את ${esc(tr.def || T.ref)}! ${TREASURE_EMOJI[L.treasure.type] || ''}<br>
     <small>${gv(I.g, 'הוא היה', 'היא הייתה')} ${gv(I.g, 'היחיד', 'היחידה')} ב${esc(room.replace(/^ה/, ''))} עם ${esc(T.ref)}.</small>`;
-  $('#win-meta').textContent = `⏱️ ${fmtTime(G.time)}${prev.best && best < prev.best ? ' · שיא חדש! 🎉' : prev.best ? ` · השיא: ${fmtTime(best)}` : ''}${G.hints && !L.tutorial ? ` · ${G.hints} רמזים` : ''}`;
+  $('#win-meta').textContent = `⏱️ ${fmtTime(G.time)}${prev.best && best < prev.best ? ' · שיא חדש! 🎉' : prev.best ? ` · השיא: ${fmtTime(best)}` : ''}${G.hints && !L.tutorial ? ` · ${G.hints === 1 ? 'רמז אחד' : `${G.hints} רמזים`}` : ''}`;
   const tip = $('#win-tip');
   if (L.tutorial) { tip.hidden = false; tip.textContent = '🕵️ זכרו: הגנב הוא תמיד החשוד היחיד שהיה לבד עם האוצר באותו חדר. עכשיו אתם בלשים אמיתיים!'; }
   else tip.hidden = true;
   const hasNext = G.i + 1 < LEVELS.length;
   $('#win-next').textContent = hasNext ? 'לתעלומה הבאה ←' : 'לכל התעלומות 🗺️';
+  $('#win-map').hidden = !hasNext;       // on the last level the main button already goes to the map
   const starEls = $$('#win-stars i');
   starEls.forEach(s => s.classList.remove('on'));
   $('#win').hidden = false;
+  if (hasNext) preloadSoon(G.i + 1);
   for (let k = 0; k < stars; k++) { await wait(380); starEls[k].classList.add('on'); sfx('star', 0.9, 1 + k * 0.12); }
 }
+// warm up the models of a level we're probably about to open (map screen / after a win)
+function preloadSoon(i) { const lv = LEVELS[i]; if (!lv) return; setTimeout(() => { if (SC && SC.preloadLevel) SC.preloadLevel(lv); }, 400); }
 $('#win-next').onclick = () => {
   $('#win').hidden = true;
   const n = G.i + 1;
@@ -711,16 +768,17 @@ function openHowto() {
       <li>לוחצים על כרטיס של חשוד (או של האוצר), ואז על משבצת בלוח.</li>
       <li>לחיצה על דמות שכבר בלוח מוציאה אותה. אפשר גם לגרור אותה למשבצת אחרת.</li>
       <li>במצב <b>✕ סימון</b> לוחצים או מחליקים אצבע על משבצות כדי לסמן שאי אפשר לעמוד שם.</li>
-      <li>שתי אצבעות מסובבות את המבט, צביטה מקרבת. 🎯 מחזיר את המבט.</li>
+      <li>שתי אצבעות מסובבות את המבט, צביטה מקרבת אל המקום שבין האצבעות (נוח בלוחות גדולים). 🎯 מחזיר את המבט.</li>
+      <li>✕ אדום = סימון שלכם. ✕ אפור = סימון אוטומטי בשורה ובעמודה של מי שכבר הוצב.</li>
       <li>לחיצה ארוכה על כרטיס מסבירה בדיוק מה הרמז אומר.</li>
-      <li>💡 רמז מראה את הצעד ההגיוני הבא – אבל עולה כוכב.</li>
+      <li>💡 רמז מראה את הצעד ההגיוני הבא – אבל עולה כוכב. משבצות שרמז פסל רק לחשוד אחד נשמרות אצלו: בחרו את הכרטיס שלו והן יוצגו כהות.</li>
     </ul>
     <h3>מילון הרמזים</h3><dl>${defs.map(([t, d]) => `<dt>${esc(t)}</dt><dd>${esc(d)}</dd>`).join('')}</dl>
     <p style="text-align:center;margin-top:14px"><button class="pill gold" id="howto-tut" type="button">🎓 הדרכה מודרכת (שלב 1)</button></p>`;
   $('#howto').hidden = false;
   $('#howto-tut').onclick = () => { $('#howto').hidden = true; SAVE.tutDone = false; if (SAVE.cur && SAVE.cur.id === LEVELS[0].id) SAVE.cur = null; persist(); if (location.hash === `#play-${LEVELS[0].id}`) openLevel(0); else go(`#play-${LEVELS[0].id}`); };
 }
-$('#howto-close').onclick = () => { $('#howto').hidden = true; };
+$('#howto-close').onclick = $('#howto-x').onclick = () => { $('#howto').hidden = true; };
 
 // ---------------------------------------------------------------- settings
 function openSettings() {
@@ -760,13 +818,14 @@ function buildCoachSteps(L) {
   const cell = id => () => ({ cell: sol[id] });
   const steps = [
     { text: `🔍 אוי לא! <b>${esc(T.ref)}</b> ${gv(T.g, 'נעלם', 'נעלמה')}! מישהו מהבית ${gv(T.g, 'לקח אותו', 'לקחה אותה')}. בואו נגלה מי הגנב – בעזרת היגיון בלבד.`, next: true },
-    { text: `כל דמות עמדה במשבצת אחת. <b>בכל שורה ובכל עמודה יש בדיוק דמות אחת</b> – גם האוצר נחשב! על רהיט חוסם (שולחן, עציץ…) אי אפשר לעמוד, על כורסה, מיטה או שטיח – אפשר.`, target: () => $('#stage-wrap'), next: true, below: true },
+    { text: `כל דמות עמדה במשבצת אחת. <b>בכל שורה ובכל עמודה יש בדיוק דמות אחת</b> – גם האוצר נחשב! על רהיט חוסם (שולחן, עציץ, ארון…) אי אפשר לעמוד. על <b>מקומות ישיבה ושכיבה</b> (כיסא, ספסל, כורסה, ספה, מיטה…) ועל <b>שטיח</b> או <b>מגבת</b> – אפשר.`, target: () => $('#stage-wrap'), next: true, below: true },
     { text: `הרמז של ${esc(IA.name)}: "<b>${esc(clueText(L, firstClue(A)))}</b>". לחצו על הכרטיס ${gv(IA.g, 'שלו', 'שלה')}.`, target: card(A), card: A, until: ev => ev.type === 'select' && ev.id === A },
     { text: `עכשיו לחצו על <b>${esc(fName(onClue))}</b> בלוח כדי להציב שם את ${esc(IA.name)}.`, target: cell(A), cell: sol[A], card: A, until: ev => ev.type === 'place' && ev.id === A },
     { text: SET.autoX ? `מעולה! עכשיו אף אחד אחר לא יכול לעמוד בשורה ובעמודה של ${esc(IA.name)} – סימנו שם <b>✕</b> בשבילכם. במצב "✕ סימון" אפשר גם להחליק אצבע על משבצות ולסמן לבד.`
       : `מעולה! עכשיו אף אחד אחר לא יכול לעמוד בשורה ובעמודה של ${esc(IA.name)}. במצב "✕ סימון" אפשר להחליק אצבע על משבצות ולסמן אותן.`, target: () => $('#tools'), next: true },
     { text: `"<b>${esc(clueText(L, nearClue || firstClue(B)))}</b>"<br><b>ליד</b> = משבצת צמודה למעלה, למטה, ימינה או שמאלה – <b>באותו חדר</b>. לא באלכסון ולא מעבר לקיר! בחרו את ${esc(IB.name)}.`, target: card(B), card: B, until: ev => ev.type === 'select' && ev.id === B },
     { text: `ליד ${esc(fName(nearClue))} נשארה רק משבצת אחת פנויה (השאר בשורה או בעמודה של מישהו). הציבו שם את ${esc(IB.name)}!`, target: cell(B), cell: sol[B], card: B, until: ev => ev.type === 'place' && ev.id === B },
+    { text: `🕵️ ואיך יודעים מי הגנב? <b>הגנב הוא החשוד היחיד שנמצא באותו חדר עם ${esc(T.ref)}</b>. חייב להיות שם בדיוק חשוד אחד – לא שניים ולא אף אחד. בשלבים הבאים הכלל הזה יעזור לכם לפסול משבצות!`, target: card('T'), next: true },
     { text: `כל הכבוד! עכשיו נסו לבד: ${rest.map(id => esc(itemName(L, id))).join(' ו')}. זכרו – שורה ועמודה לכל אחד. תקועים? 💡 נותן רמז.`, target: card(rest[rest.length - 1]), next: true, last: true },
   ];
   return steps;
@@ -819,6 +878,20 @@ function positionCoach() {
     arrow.classList.toggle('up', arrowUp);
     arrow.style.left = (rect.left + rect.width / 2 - 19) + 'px';
     arrow.style.top = (arrowUp ? rect.top + rect.height + 4 : rect.top - 48) + 'px';
+    // wide screens: put the bubble beside the target instead of over the board
+    const W = window.innerWidth;
+    Object.assign(bub.style, { left: '', right: '', width: '', margin: '' });
+    if (W > H * 1.3) {
+      const cx = rect.left + rect.width / 2;
+      const room = cx > W / 2 ? rect.left - 24 : W - (rect.left + rect.width) - 24;
+      if (room >= 250) {
+        const w = Math.min(440, room);
+        Object.assign(bub.style, { width: w + 'px', margin: '0', right: 'auto', left: (cx > W / 2 ? Math.max(12, rect.left - 12 - w) : rect.left + rect.width + 12) + 'px' });
+        const bh2 = bub.offsetHeight || 150;
+        bub.style.top = Math.max(10, Math.min(H - bh2 - 10, rect.top + rect.height / 2 - bh2 / 2)) + 'px';
+        return;
+      }
+    }
     const bh = bub.offsetHeight || 150;
     let top;
     if (s.below || rect.height > H * 0.4) top = H - bh - 16;
@@ -827,6 +900,7 @@ function positionCoach() {
     bub.style.top = top + 'px';
   } else {
     ring.classList.add('none'); arrow.hidden = true;
+    Object.assign(bub.style, { left: '', right: '', width: '', margin: '' });
     $('#coach-dim').style.opacity = '1';
     bub.style.top = Math.max(10, H / 2 - (bub.offsetHeight || 150) / 2) + 'px';
   }
@@ -857,7 +931,7 @@ function createFallback(container) {
   const root = document.createElement('div'); root.className = 'fb';
   const grid = document.createElement('div'); grid.className = 'fb-grid';
   root.appendChild(grid); container.appendChild(root);
-  let L = null, tapCb = null, dragCb = null, place = {}, marks = new Set(), sel = null, labels = true;
+  let L = null, tapCb = null, dragCb = null, place = {}, marks = new Set(), autoMarks = new Set(), sel = null, labels = true;
   const hl = {};
   const cellEl = (r, c) => grid.children[r * L.n + c];
   function draw() {
@@ -865,7 +939,7 @@ function createFallback(container) {
     for (let r = 0; r < L.n; r++) for (let c = 0; c < L.n; c++) {
       const el = cellEl(r, c);
       el.querySelectorAll('.fb-x,.fb-p').forEach(x => x.remove());
-      el.className = 'fb-cell' + (G.blocked.has(key(r, c)) ? ' blk' : '');
+      el.className = 'fb-cell' + (G.blocked.has(key(r, c)) ? ' blk' : '') + (G.fAt[key(r, c)] && !G.blocked.has(key(r, c)) ? ' walk' : '');
       for (const kind in hl) if (hl[kind].has(key(r, c))) el.classList.add('hl-' + kind);
       const k = key(r, c);
       const id = Object.keys(place).find(i => place[i][0] === r && place[i][1] === c);
@@ -875,7 +949,7 @@ function createFallback(container) {
         if (id === 'T') p.textContent = TREASURE_EMOJI[L.treasure.type] || '💰';
         else { const s = L.suspects.find(x => x.id === id); p.style.backgroundImage = `url("${(CHARACTERS[s.charKey] || CHARACTERS.char0).portrait}")`; }
         el.appendChild(p);
-      } else if (marks.has(k)) { const x = document.createElement('div'); x.className = 'fb-x'; x.textContent = '✕'; el.appendChild(x); }
+      } else if (marks.has(k) || autoMarks.has(k)) { const x = document.createElement('div'); x.className = 'fb-x' + (marks.has(k) ? '' : ' auto'); x.textContent = '✕'; el.appendChild(x); }
     }
   }
   function cellFromPoint(x, y) {
@@ -900,7 +974,7 @@ function createFallback(container) {
   return {
     isFallback: true,
     async loadLevel(level, area) {
-      L = level; place = {}; marks = new Set(); sel = null; for (const k in hl) delete hl[k];
+      L = level; place = {}; marks = new Set(); autoMarks = new Set(); sel = null; for (const k in hl) delete hl[k];
       const st = AREA_STYLE[area || level.area] || AREA_STYLE.grandma;
       root.style.setProperty('--fb-sky1', st.sky[0]); root.style.setProperty('--fb-sky2', st.sky[1]);
       grid.style.gridTemplateColumns = `repeat(${L.n}, 1fr)`;
@@ -915,14 +989,18 @@ function createFallback(container) {
         const diff = (rr, cc) => rr < 0 || cc < 0 || rr >= L.n || cc >= L.n || L.cells[rr][cc] !== rid;
         el.style.borderWidth = `${diff(r - 1, c) ? W : w}px ${diff(r, c + 1) ? W : w}px ${diff(r + 1, c) ? W : w}px ${diff(r, c - 1) ? W : w}px`;
         const f = G.fAt[key(r, c)];
-        if (f) { const s = document.createElement('span'); s.className = 'fb-f'; s.textContent = FURN_EMOJI[f.type] || '▪️'; el.appendChild(s); }
+        if (f && f.type === 'rug') { const s = document.createElement('span'); s.className = 'fb-rug'; s.style.setProperty('--rug', ['#7aa6c2', '#d9a441', '#7f9c6a', '#9b7fd1'][(r + c) % 4]); el.appendChild(s); el.classList.add('walk'); }
+        else if (f) { const s = document.createElement('span'); s.className = 'fb-f'; s.textContent = FURN_EMOJI[f.type] || '▪️'; el.appendChild(s); }
         if (!seenRoom.has(rid)) { seenRoom.add(rid); const lb = document.createElement('span'); lb.className = 'fb-lbl'; lb.textContent = room.name || ''; lb.hidden = !labels; el.appendChild(lb); }
         grid.appendChild(el);
       }
       draw();
     },
     setPlacement(m) { place = { ...m }; draw(); },
-    setMarks(s) { marks = new Set([...s].map(v => (Array.isArray(v) ? key(v[0], v[1]) : v))); draw(); },
+    setMarks(s, a) {
+      const norm = v => (Array.isArray(v) ? key(v[0], v[1]) : v);
+      marks = new Set([...s].map(norm)); autoMarks = new Set(a ? [...a].map(norm) : []); draw();
+    },
     highlightCells(list, kind) {
       if (list == null) { for (const k in hl) delete hl[k]; draw(); return; }
       hl[kind] = new Set(list.filter(Boolean).map(v => key(v[0], v[1]))); draw();

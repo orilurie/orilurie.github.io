@@ -360,9 +360,16 @@ if (isMain) {
       const f = i / total;
       const n = f < 0.04 ? 4 : f < 0.2 ? 5 : f < 0.45 ? 6 : f < 0.75 ? 7 : 8;
       const maxLevel = f < 0.1 ? 1 : f < 0.4 ? 2 : f < 0.7 ? 3 : 4;
-      const p = profileFor(n, maxLevel);
+      // difficulty band: the level must really NEED technique `maxLevel` (minLevel = maxLevel), so the 1000-level
+      // curve doesn't fall back to easy puzzles; --loose keeps the old "cap only" behaviour
+      const p = profileFor(n, maxLevel, args.includes('--loose') ? {} : { minLevel: maxLevel });
       const t1 = Date.now();
-      const { level, attempts } = generateLevel(`${seed}-${i}`, p, areas[Math.floor(i / 10) % 3]);
+      // a strict band can miss with one seed: retry with a derived seed (still deterministic)
+      let level = null, attempts = 0;
+      for (let k = 0; k < 4 && !level; k++) {
+        const g = generateLevel(k ? `${seed}-${i}-r${k}` : `${seed}-${i}`, p, areas[Math.floor(i / 10) % 3]);
+        level = g.level; attempts += g.attempts;
+      }
       const ms = Date.now() - t1;
       stats.attempts += attempts;
       const b = (stats.byN[n] ||= { ok: 0, fail: 0, ms: 0, clues: 0 });
@@ -374,6 +381,12 @@ if (isMain) {
       if (args.includes('--verify')) {
         const ch = check(level, level.solution);
         if (!ch.ok || !thiefOf(level, level.solution)) throw new Error('bad level ' + i);
+        // independent re-checks: exactly one solution, and pure deduction (no guessing) reaches it
+        const sv = solve(level);
+        if (sv.solutions !== 1) throw new Error('not unique ' + i);
+        const an = analyze(level, { maxLevel: 4, trace: false });
+        if (!an.solved) throw new Error('not deducible ' + i);
+        if (!args.includes('--loose') && level.difficulty.level !== maxLevel) throw new Error('band miss ' + i);
       }
       if ((i + 1) % 100 === 0) process.stderr.write(`${i + 1}/${total} ${(Date.now() - t0) / 1000}s\n`);
     }
@@ -385,6 +398,6 @@ if (isMain) {
     const { level } = generateLevel(seed, profileFor(+n, +ml), area);
     console.log(JSON.stringify(level));
   } else {
-    console.log('usage: node gen.mjs --ship | --bulk N [--seed S] [--verify] | --one n area maxLevel seed');
+    console.log('usage: node gen.mjs --ship | --bulk N [--seed S] [--verify] [--loose] | --one n area maxLevel seed');
   }
 }

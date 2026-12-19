@@ -65,13 +65,6 @@
     <div class="stage-wrap" id="stage-wrap">
       <div id="stage" aria-label="לוח המשחק"></div>
       <div class="stage-load" id="stage-load"><span class="spinner"></span><span id="stage-load-text">מכינים את הבית…</span></div>
-      <div class="hintbox" id="hintbox" hidden role="status" aria-live="polite">
-        <div class="hb-text" id="hb-text"></div>
-        <div class="hb-actions">
-          <button class="pill gold" id="hb-apply" type="button" hidden></button>
-          <button class="pill" id="hb-close" type="button">הבנתי</button>
-        </div>
-      </div>
     </div>
 
     <aside class="sheet-panel" id="panel" aria-label="החשודים והרמזים">
@@ -85,6 +78,13 @@
         <button class="tbtn" id="btn-hint" type="button" aria-label="רמז"><span>💡</span><small>רמז</small></button>
         <button class="tbtn" id="btn-reset" type="button" aria-label="התחלה מחדש"><span>🔄</span><small>מחדש</small></button>
         <button class="tbtn" id="btn-view" type="button" aria-label="איפוס מבט"><span>🎯</span><small>מבט</small></button>
+      </div>
+      <div class="hintbox" id="hintbox" hidden role="status" aria-live="polite">
+        <div class="hb-text" id="hb-text"></div>
+        <div class="hb-actions">
+          <button class="pill gold" id="hb-apply" type="button" hidden></button>
+          <button class="pill" id="hb-close" type="button">הבנתי</button>
+        </div>
       </div>
       <div class="panel-head" id="panel-head">
         <span class="ph-title">החשודים <small id="ph-count"></small></span>
@@ -134,6 +134,7 @@
 
 <div id="howto" class="modal" hidden role="dialog" aria-label="איך משחקים">
   <div class="modal-card howto-card">
+    <button class="modal-x" id="howto-x" type="button" aria-label="סגירה">✕</button>
     <h2>איך משחקים? 🔍</h2>
     <div class="howto-body" id="howto-body"></div>
     <button class="big-btn small" id="howto-close" type="button">הבנתי!</button>

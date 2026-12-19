@@ -73,7 +73,7 @@ export const FURNITURE_MODELS = {
   crate: { parts: [['crate']] },
   chest: { parts: [['t_chest', { s: 1.25 }]] },
   clock: { parts: [['proc:clock']], tall: true },
-  tree: { parts: [['tree']], tall: true },
+  tree: { parts: [['tree', { sy: 0.55 }]], tall: true },   // squat: a full-height tree hid the cells behind it
   flowerbed: { parts: [['proc:flowerbed']] },
   sewing: { parts: [['proc:sewing']] },
   piano: { parts: [['proc:piano']] },
@@ -107,8 +107,8 @@ export const TREASURE_MODELS = {
   cookies: { parts: [['proc:cookiejar']], glow: '#ffd27a' },
   crown: { parts: [['t_crown', { s: 1.1, y: 0.05 }]], glow: '#ffe066' },
   diamond: { parts: [['proc:diamond']], glow: '#8fdcff' },
-  pearl: { parts: [['proc:pearl']], glow: '#ffe9f5' },
-  shell: { parts: [['proc:shell']], glow: '#ffd36b' },
+  pearl: { parts: [['proc:pearl', { s: 1.2 }]], glow: '#ffe9f5' },
+  shell: { parts: [['proc:shell', { s: 1.35 }]], glow: '#ffd36b' },
   chest: { parts: [['t_chest', { s: 1.1 }], ['t_coins', { x: 0.22, z: 0.18, s: 0.55 }]], glow: '#ffd27a' },
 };
 
@@ -141,7 +141,7 @@ export const AREA_STYLE = {
       dining: FL('wood', '#a8714a', '#8e5d3c'), study: FL('carpet', '#5d8a6a', '#4d7559'),
       cellar: FL('stone', '#a39a8c', '#8a8174'), greenhouse: FL('grass', '#86c46a', '#6fae56'),
       music: FL('wood', '#9b5b3e', '#7f4932'), gallery: FL('marble', '#ece7df', '#d8d0c3'),
-      trophy: FL('carpet', '#b34a4a', '#9a3d3d'), lobby: FL('checker', '#efe6d6', '#8a2f3a'),
+      trophy: FL('carpet', '#4f6a9a', '#435c88'), lobby: FL('checker', '#efe6d6', '#3f6b73'),
     },
   },
   beach: {

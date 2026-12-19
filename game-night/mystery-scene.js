@@ -18,7 +18,7 @@
 //   api.setLabels(bool)  api.resetView()  api.resize()  api.setQuality(q)  api.destroy()
 //   api.renderPortrait(charKey, size) → Promise<dataURL>   (fallback if a portrait file is missing)
 import { MODELS, CHAR_SCALE, ANIMS, CHARACTERS, FURNITURE_MODELS, TREASURE_MODELS, AREA_STYLE, DEFAULT_FLOOR } from './mystery/manifest.js?v=62';
-import { buildProp } from './mystery/props.js?v=62';
+import { buildProp, sharedPropResources } from './mystery/props.js?v=62';
 
 const CDN = 'https://cdn.jsdelivr.net/npm/three@0.160.0/';
 
@@ -72,7 +72,7 @@ export async function createScene(container, opts = {}) {
   const canvas = renderer.domElement;
   canvas.style.cssText = 'display:block;width:100%;height:100%;touch-action:none;outline:none';
   canvas.setAttribute('aria-hidden', 'true');
-  container.querySelectorAll('canvas').forEach((c) => c.remove());
+  container.querySelectorAll('canvas, .mys-tags').forEach((c) => c.remove());
   container.appendChild(canvas);
 
   const scene = new THREE.Scene();
@@ -98,11 +98,18 @@ export async function createScene(container, opts = {}) {
   }
 
   // ------------------------------------------------------------------ assets
+  const sharedRes = new WeakSet();
+  const markShared = (root) => root && root.traverse((o) => {
+    if (o.geometry) sharedRes.add(o.geometry);
+    const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+    for (const m of ms) { sharedRes.add(m); for (const k in m) if (m[k] && m[k].isTexture) sharedRes.add(m[k]); }
+  });
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
   const furnPromise = loader.loadAsync(MODELS.furniture).then((g) => {
     const map = new Map();
     for (const n of g.scene.children) map.set(n.name, n);
+    markShared(g.scene);
     g.scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; const m = o.material; if (m) { m.envMapIntensity = m.metalness > 0.3 ? 0.8 : 0.22; m.userData.envSet = true; } } });
     return map;
   });
@@ -116,6 +123,7 @@ export async function createScene(container, opts = {}) {
     if (!charCache.has(model)) {
       charCache.set(model, loader.loadAsync(MODELS.char(model)).then((g) => {
         g.scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false; if (o.material) o.material.envMapIntensity = 0.25; } });
+        markShared(g.scene);
         return g.scene;
       }));
     }
@@ -251,7 +259,8 @@ export async function createScene(container, opts = {}) {
 
   // ------------------------------------------------------------------ camera (fit + orbit)
   const view = { yaw: 0, tilt: 0, zoom: 1, tx: 0, tz: 0, cur: null, shake: 0, focus: null };
-  const baseTilt = () => { const asp = camera.aspect; return asp < 0.8 ? 60 : asp < 1.3 ? 56 : 50; };
+  // portrait phones: a steeper view so the cells are taller (bigger touch targets); labels are screen-space now
+  const baseTilt = () => { const asp = camera.aspect; return asp < 0.8 ? 64 : asp < 1.3 ? 58 : 52; };
   function viewParams() {
     const tilt = clamp(baseTilt() + view.tilt, 38, 80) * Math.PI / 180;
     const yaw = view.yaw * Math.PI / 180;
@@ -259,7 +268,7 @@ export async function createScene(container, opts = {}) {
   }
   /** distance that fits the whole board (incl. walls / labels) with a margin, by bisection on projected corners. */
   function fitDistance(target, tilt, yaw) {
-    const h = N / 2 + 0.45;
+    const h = N / 2 + 0.3;
     const pts = [];
     for (const x of [-h, h]) for (const z of [-h, h]) for (const y of [-0.25, 0.7]) pts.push(new THREE.Vector3(x, y, z));
     const v = new THREE.Vector3();
@@ -269,7 +278,7 @@ export async function createScene(container, opts = {}) {
       placeCamera(target, tilt, yaw, d);
       camera.updateMatrixWorld(); camera.updateProjectionMatrix();
       let ok = true;
-      const mx = 0.94, my = 0.92;
+      const mx = 0.965, my = 0.94;
       for (const p of pts) { v.copy(p).project(camera); if (Math.abs(v.x) > mx || Math.abs(v.y) > my) { ok = false; break; } }
       if (ok) hi = d; else lo = d;
     }
@@ -322,12 +331,37 @@ export async function createScene(container, opts = {}) {
       }
     });
   }
+  // Free every per-level GPU resource (geometries, cloned materials, label textures) but keep the shared,
+  // cached ones (model sources, procedural texture cache, prop material cache) – otherwise each level leaks.
+  function disposeDeep(root) {
+    const keepTex = new Set(texCache.values());
+    for (const r of sharedPropResources()) sharedRes.add(r);
+    if (xGeo) sharedRes.add(xGeo); if (xMat) sharedRes.add(xMat); if (xAutoMat) sharedRes.add(xAutoMat); if (hlGeo) sharedRes.add(hlGeo);
+    const geos = new Set(), mats = new Set(), texs = new Set();
+    const skels = new Set();
+    root.traverse((o) => {
+      if (o.isSkinnedMesh && o.skeleton) skels.add(o.skeleton);
+      if (o.geometry && !sharedRes.has(o.geometry)) geos.add(o.geometry);
+      const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+      for (const m of ms) {
+        if (sharedRes.has(m)) continue;
+        mats.add(m);
+        for (const k in m) { const t = m[k]; if (t && t.isTexture && !sharedRes.has(t) && !keepTex.has(t)) texs.add(t); }
+      }
+    });
+    skels.forEach((k) => k.dispose()); geos.forEach((g) => g.dispose()); mats.forEach((m) => m.dispose()); texs.forEach((t) => t.dispose());
+  }
   function clearLevel() {
-    if (board) { scene.remove(board); disposeGroup(board); board = null; }
-    for (const it of items.values()) { dyn.remove(it.root); it.mixer && it.mixer.stopAllAction(); }
-    items.clear(); cellFurn.clear(); labels.length = 0; ticks.length = 0;
+    if (board) { scene.remove(board); disposeDeep(board); board = null; }
+    for (const it of items.values()) {
+      if (!it || !it.root) continue;          // still-loading promise
+      dyn.remove(it.root);
+      if (it.mixer) { it.mixer.stopAllAction(); it.mixer.uncacheRoot(it.model); }
+      disposeDeep(it.root);
+    }
+    items.clear(); cellFurn.clear(); for (const l of labels) l.el.remove(); labels.length = 0; ticks.length = 0;
     for (const m of markMeshes.values()) dyn.remove(m); markMeshes.clear();
-    for (const k in hl) { for (const m of hl[k].values()) dyn.remove(m); hl[k].clear(); }
+    for (const k in hl) { for (const m of hl[k].values()) { dyn.remove(m); m.material.dispose(); } hl[k].clear(); }
     if (fx.confetti) { scene.remove(fx.confetti.mesh); fx.confetti = null; }
     selectedId = null; busy = null; resetView();
   }
@@ -346,6 +380,7 @@ export async function createScene(container, opts = {}) {
       } else obj = nodeClone(name);
       if (!obj) continue;
       if (o.s) obj.scale.multiplyScalar(o.s);
+      if (o.sy) obj.scale.y *= o.sy;
       obj.position.x += o.x || 0; obj.position.y += o.y || 0; obj.position.z += o.z || 0;
       if (o.ry) obj.rotation.y += o.ry;
       g.add(obj);
@@ -427,31 +462,41 @@ export async function createScene(container, opts = {}) {
     // may spread into the free neighbour on the left (same room, same row)
     const wide = c > 0 && roomOf(r, c - 1) === room.id && free(r, c - 1);
     const text = room.name || '';
-    const fontPx = 54;
-    const tmp = document.createElement('canvas').getContext('2d');
-    const font = `800 ${fontPx}px Rubik, "Segoe UI", Arial, sans-serif`;
-    tmp.font = font;
-    const tw = Math.ceil(tmp.measureText(text).width);
-    const padX = 30, cw = tw + padX * 2, ch = fontPx + 26;
-    const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
-    const g = cv.getContext('2d');
-    g.fillStyle = 'rgba(255,250,238,.92)'; roundRect(g, 3, 3, cw - 6, ch - 6, (ch - 6) / 2); g.fill();
-    g.strokeStyle = 'rgba(90,60,35,.55)'; g.lineWidth = 4; g.stroke();
-    g.fillStyle = '#4a3423'; g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.direction = 'rtl';
-    g.fillText(text, cw / 2, ch / 2 + 3);
-    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2 });
-    mat.userData.ownMap = true;
-    const hgt = 0.2, maxW = wide ? 1.75 : 0.9;
-    let w = hgt * cw / ch, h = hgt; if (w > maxW) { h *= maxW / w; w = maxW; }
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
-    m.rotation.x = -Math.PI / 2;
-    const xr = cellX(c) + 0.5 - 0.06 - w / 2;     // hug the right side of the cell (RTL)
-    m.position.set(Math.max(xr, cellX(wide ? c - 1 : c) - 0.5 + 0.06 + w / 2), 0.004, cellZ(r) - 0.5 + 0.07 + h / 2);
-    m.renderOrder = 1;
-    m.userData.ownGeo = m.userData.ownMat = true;
-    m.visible = labelsOn;
-    group.add(m); labels.push(m);
+    // Screen-space label (HTML) so it stays readable on phones (min 11px) – anchored on the room's top-right free cell,
+    // hugging its right side (RTL); it may spread over the free neighbour on the left.
+    const el = document.createElement('span');
+    el.className = 'mys-tag'; el.textContent = text; el.dir = 'rtl';
+    el.style.cssText = 'position:absolute;left:0;top:0;white-space:nowrap;pointer-events:none;font:800 12px Rubik,"Segoe UI",Arial,sans-serif;'
+      + 'color:#4a3423;background:rgba(255,250,238,.9);border:1.5px solid rgba(90,60,35,.5);border-radius:999px;padding:1px 7px;'
+      + 'line-height:1.25;box-shadow:0 1px 3px rgba(0,0,0,.25);will-change:transform;';
+    el.hidden = !labelsOn;
+    tagLayer.appendChild(el);
+    labels.push({ el, x: cellX(c) + 0.5 - 0.05, z: cellZ(r) - 0.5 + 0.08, minX: cellX(wide ? c - 1 : c) - 0.5 + 0.05 });
+  }
+  const tagLayer = document.createElement('div');
+  tagLayer.className = 'mys-tags';
+  tagLayer.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:1;';
+  container.appendChild(tagLayer);
+  const _tv = new THREE.Vector3(), _tw = new THREE.Vector3();
+  function updateTags() {
+    if (!labels.length) return;
+    const W = container.clientWidth, H = container.clientHeight;
+    const hide = !labelsOn || !!view.focus;
+    const placed = [];
+    for (const l of labels) {
+      if (hide) { if (!l.el.hidden) l.el.hidden = true; continue; }
+      if (l.el.hidden) l.el.hidden = false;
+      _tv.set(l.x, 0.01, l.z).project(camera);
+      _tw.set(l.x - 1, 0.01, l.z).project(camera);
+      const cell = Math.abs(_tv.x - _tw.x) / 2 * W;
+      const fs = Math.round(clamp(cell * 0.2, 11, 16));
+      if (l.fs !== fs) { l.fs = fs; l.el.style.fontSize = fs + 'px'; l.w = l.el.offsetWidth; l.h = l.el.offsetHeight; }
+      // keep labels apart: push this one down below any earlier label it would overlap
+      let x = Math.round(((_tv.x + 1) / 2 * W) - l.w), y = Math.round((1 - _tv.y) / 2 * H);
+      for (const o of placed) if (x < o.x + o.w && x + l.w > o.x && y < o.y + o.h && y + l.h > o.y) y = o.y + o.h + 1;
+      placed.push({ x, y, w: l.w, h: l.h });
+      l.el.style.transform = `translate(${x}px, ${y}px)`;
+    }
   }
   function roundRect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
 
@@ -530,15 +575,21 @@ export async function createScene(container, opts = {}) {
     // floors: one mesh per room type material
     const roomType = new Map((lv.rooms || []).map((r) => [r.id, r]));
     const geo = new THREE.PlaneGeometry(1, 1); geo.rotateX(-Math.PI / 2);
-    const matFor = new Map();
+    const matFor = new Map(), cellsFor = new Map();
     for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
       const room = roomType.get(roomOf(r, c));
       const fl = (room && style.floors[room.type]) || DEFAULT_FLOOR;
       const k = fl.kind + fl.a + fl.b;
-      if (!matFor.has(k)) { const m = new THREE.MeshStandardMaterial({ map: floorTexture(fl), roughness: fl.kind === 'water' ? 0.3 : 0.88 }); m.userData = {}; matFor.set(k, m); }
-      const tile = new THREE.Mesh(geo, matFor.get(k));
-      tile.position.set(cellX(c), 0, cellZ(r)); tile.receiveShadow = true;
-      board.add(tile);
+      if (!matFor.has(k)) { const m = new THREE.MeshStandardMaterial({ map: floorTexture(fl), roughness: fl.kind === 'water' ? 0.3 : 0.88 }); m.userData = {}; matFor.set(k, m); cellsFor.set(k, []); }
+      cellsFor.get(k).push([r, c]);
+    }
+    // one instanced draw call per floor material (instead of one mesh per tile – big boards on phones)
+    const m4f = new THREE.Matrix4();
+    for (const [k, list] of cellsFor) {
+      const inst = new THREE.InstancedMesh(geo, matFor.get(k), list.length);
+      list.forEach(([r, c], i) => inst.setMatrixAt(i, m4f.makeTranslation(cellX(c), 0, cellZ(r))));
+      inst.instanceMatrix.needsUpdate = true; inst.receiveShadow = true; inst.computeBoundingSphere();
+      board.add(inst);
     }
     for (const m of matFor.values()) m.userData.disposeLater = true;
     addWalls(board);
@@ -568,7 +619,8 @@ export async function createScene(container, opts = {}) {
     resize();
   }
   function recolorRug(g, i) {
-    const cols = { grandma: ['#c96f6f', '#7aa6c2', '#d9a441'], forest: ['#8e3b46', '#355c7d', '#6c5b7b'], beach: ['#4fb3bf', '#f6a04d', '#e86a92'] }[areaKey] || ['#c96f6f'];
+    // no saturated reds: red is reserved for ✕ marks and errors
+    const cols = { grandma: ['#7f9c6a', '#7aa6c2', '#d9a441'], forest: ['#4f7a5a', '#355c7d', '#6c5b7b'], beach: ['#4fb3bf', '#f6a04d', '#9b7fd1'] }[areaKey] || ['#7aa6c2'];
     const col = new THREE.Color(cols[i % cols.length]);
     g.traverse((o) => {
       if (o.isMesh && o.material && /carpet/i.test(o.material.name)) {
@@ -618,10 +670,32 @@ export async function createScene(container, opts = {}) {
     const def = TREASURE_MODELS[type] || TREASURE_MODELS.cake;
     const root = new THREE.Group(); root.name = 'item:T';
     const body = new THREE.Group(); root.add(body);
-    const model = buildParts(def.parts, 3); body.add(model);
+    const model = buildParts(def.parts, 3); model.scale.multiplyScalar(1.3); body.add(model);
     const glowCol = new THREE.Color(def.glow || '#ffd27a');
-    const glow = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1), new THREE.MeshBasicMaterial({ map: radialTexture('glow', 'rgba(255,255,255,1)', 'rgba(255,255,255,0)'), color: glowCol, transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(1.45, 1.45), new THREE.MeshBasicMaterial({ map: radialTexture('glow', 'rgba(255,255,255,1)', 'rgba(255,255,255,0)'), color: glowCol, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
     glow.rotation.x = -Math.PI / 2; glow.position.y = 0.015; root.add(glow);
+    glow.userData.ownGeo = glow.userData.ownMat = true;
+    // a turning ring of little gold stars on the floor + a soft light beam: "this is the treasure"
+    const ringTex = canvasTexture('tRing', 256, 256, (x, w) => {
+      x.translate(w / 2, w / 2);
+      for (let i = 0; i < 12; i++) {
+        x.save(); x.rotate(i / 12 * Math.PI * 2); x.translate(0, -w * 0.4);
+        x.fillStyle = i % 2 ? 'rgba(255,255,255,.95)' : 'rgba(255,240,180,1)';
+        x.beginPath(); for (let k = 0; k < 10; k++) { const rr = k % 2 ? w * 0.022 : w * 0.055, a = k / 10 * Math.PI * 2; x.lineTo(Math.sin(a) * rr, -Math.cos(a) * rr); } x.closePath(); x.fill();
+        x.restore();
+      }
+      x.strokeStyle = 'rgba(255,240,190,.75)'; x.lineWidth = w * 0.012; x.beginPath(); x.arc(0, 0, w * 0.4, 0, Math.PI * 2); x.stroke();
+    });
+    const starRing = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.15), new THREE.MeshBasicMaterial({ map: ringTex, color: glowCol.clone().lerp(new THREE.Color('#fff'), 0.3), transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }));
+    starRing.rotation.x = -Math.PI / 2; starRing.position.y = 0.02; starRing.renderOrder = 2; root.add(starRing);
+    starRing.userData.ownGeo = starRing.userData.ownMat = true;
+    const beamTex = canvasTexture('tBeam', 4, 128, (x, w, h) => {
+      const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(255,255,255,.55)');
+      x.fillStyle = g; x.fillRect(0, 0, w, h);
+    });
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.34, 1.25, 20, 1, true), new THREE.MeshBasicMaterial({ map: beamTex, color: glowCol, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    beam.position.y = 0.62; root.add(beam);
+    beam.userData.ownGeo = beam.userData.ownMat = true;
     const light = new THREE.PointLight(glowCol, 0.0, 1.8, 2); light.position.y = 0.5; root.add(light);
     // sparkles
     const n = 14, pos = new Float32Array(n * 3), sp = [];
@@ -632,7 +706,7 @@ export async function createScene(container, opts = {}) {
     const hit = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 0.6), new THREE.MeshBasicMaterial({ visible: false }));
     hit.position.y = 0.3; hit.userData.itemId = 'T'; root.add(hit);
     const spin = model.getObjectByProperty('isMesh', true) && model.children[0] && model.children[0].userData.spin;
-    const it = { id: 'T', kind: 'treasure', root, body, model, glow, light, hit, sparks: { pts, sp, pos }, cell: null, state: 'none', pop: 0, popT: 0, seed: 0, spin, baseY: 0 };
+    const it = { id: 'T', kind: 'treasure', root, body, model, glow, light, hit, starRing, beam, sparks: { pts, sp, pos }, cell: null, state: 'none', pop: 0, popT: 0, seed: 0, spin, baseY: 0 };
     root.visible = false;
     dyn.add(root);
     return it;
@@ -709,10 +783,10 @@ export async function createScene(container, opts = {}) {
   function updateItem(it, dt, t) {
     if (!it.root) return;
     // pop in / out
-    if (it.state === 'in' && it.popT < 1) { it.popT = Math.min(1, it.popT + dt / 0.45); }
+    if (it.state === 'in' && it.popT < 1) { it.popT = Math.min(1, it.popT + Math.min(dt, 1 / 30) / 0.5); }   // dt capped so a slow frame can't skip the pop
     if (it.state === 'out') { it.popT = Math.min(1, it.popT + dt / 0.25); if (it.popT >= 1) { it.root.visible = false; it.state = 'none'; } }
     let s = 1, lift = 0;
-    if (it.state === 'in' && it.popT < 1) { s = Math.max(0.001, easeOutBack(it.popT)); lift = (1 - it.popT) * 0.35; }
+    if (it.state === 'in' && it.popT < 1) { const e = easeOutBack(it.popT); s = Math.max(0.001, e); lift = (1 - easeInOut(it.popT)) * 0.55; }
     if (it.state === 'out') { s = Math.max(0.001, 1 - easeInOut(it.popT)); lift = it.popT * 0.2; }
     // walking
     let y = it.baseY;
@@ -732,9 +806,13 @@ export async function createScene(container, opts = {}) {
       y += 0.05 + Math.sin(t * 2.2) * 0.035;
       it.body.rotation.y = Math.sin(t * 0.7) * 0.5;
       if (it.spin) it.spin.rotation.y = t * 1.2;
-      it.glow.material.opacity = 0.55 + Math.sin(t * 3) * 0.2;
-      it.glow.scale.setScalar(1 + Math.sin(t * 3) * 0.06);
-      it.light.intensity = quality === 'high' ? 0.9 + Math.sin(t * 3) * 0.2 : 0;
+      it.glow.material.opacity = 0.75 + Math.sin(t * 3) * 0.2;
+      it.glow.scale.setScalar(1 + Math.sin(t * 3) * 0.08);
+      it.light.intensity = quality === 'high' ? 1.6 + Math.sin(t * 3) * 0.35 : 0;
+      it.starRing.rotation.z = t * 0.6;
+      it.starRing.position.y = 0.02 + (it.baseY > 0.05 ? it.baseY : 0);
+      it.starRing.material.opacity = 0.75 + Math.sin(t * 2.4) * 0.2;
+      it.beam.material.opacity = 0.4 + Math.sin(t * 2) * 0.12;
       const { sp, pos, pts } = it.sparks;
       if (pts.visible) {
         sp.forEach((q, i) => { q.y += dt * q.v; if (q.y > 1) { q.y = 0; q.a = Math.random() * 6.28; } pos[i * 3] = Math.cos(q.a + t * 0.6) * q.r; pos[i * 3 + 1] = 0.15 + q.y * 0.75; pos[i * 3 + 2] = Math.sin(q.a + t * 0.6) * q.r; });
@@ -768,17 +846,22 @@ export async function createScene(container, opts = {}) {
 
   // ------------------------------------------------------------------ X marks
   let xGeo = null;
-  function makeX() {
+  function makeX(auto) {
     if (!xGeo) {
       const a = new THREE.BoxGeometry(0.42, 0.03, 0.085); a.rotateY(Math.PI / 4);
       const b = new THREE.BoxGeometry(0.42, 0.03, 0.085); b.rotateY(-Math.PI / 4);
       xGeo = mergeGeos([a, b]);
     }
-    const m = new THREE.Mesh(xGeo, xMat || (xMat = new THREE.MeshStandardMaterial({ color: '#e53935', roughness: 0.5, emissive: '#5a0000', emissiveIntensity: 0.4 })));
+    const m = new THREE.Mesh(xGeo, xMaterial(auto));
     m.castShadow = false;
     return m;
   }
-  let xMat = null;
+  let xMat = null, xAutoMat = null;
+  // manual ✕ = the player's own (red); auto ✕ (row/col of a placed piece) = lighter, see-through grey
+  function xMaterial(auto) {
+    if (auto) return xAutoMat || (xAutoMat = new THREE.MeshStandardMaterial({ color: '#8d8a96', roughness: 0.8, transparent: true, opacity: 0.55, depthWrite: false }));
+    return xMat || (xMat = new THREE.MeshStandardMaterial({ color: '#e53935', roughness: 0.5, emissive: '#5a0000', emissiveIntensity: 0.4 }));
+  }
   function mergeGeos(gs) {
     const pos = [], nor = [], idx = []; let off = 0;
     for (const g of gs) {
@@ -791,18 +874,26 @@ export async function createScene(container, opts = {}) {
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(idx);
     return g;
   }
-  function setMarks(marks) {
-    const want = new Set(marks ? [...marks] : []);
+  function setMarks(marks, autoMarks) {
+    const norm = (v) => (Array.isArray(v) ? key(v[0], v[1]) : v);
+    const want = new Set(marks ? [...marks].map(norm) : []);
+    const auto = new Set(autoMarks ? [...autoMarks].map(norm).filter((k) => !want.has(k)) : []);
+    for (const k of auto) want.add(k);
     for (const [k, m] of markMeshes) if (!want.has(k)) { m.userData.out = true; m.userData.t = 0; }
     for (const k of want) {
+      const isAuto = auto.has(k);
       const ex = markMeshes.get(k);
-      if (ex) { if (ex.userData.out) { ex.userData.out = false; ex.userData.t = 0; } continue; }
+      if (ex) {
+        if (ex.userData.out) { ex.userData.out = false; ex.userData.t = 0; }
+        if (ex.userData.auto !== isAuto) { ex.material = xMaterial(isAuto); ex.userData.auto = isAuto; ex.renderOrder = isAuto ? 1 : 0; }
+        continue;
+      }
       const [r, c] = k.split(',').map(Number);
       if (!(r >= 0 && r < N && c >= 0 && c < N)) continue;
-      const m = makeX();
+      const m = makeX(isAuto);
       const f = furnAt(r, c);
       const y = f && f.def.seat ? f.def.seat + 0.03 : f ? 0.02 : 0.02;
-      m.position.set(cellX(c), y, cellZ(r)); m.userData = { t: 0, out: false, key: k };
+      m.position.set(cellX(c), y, cellZ(r)); m.userData = { t: 0, out: false, key: k, auto: isAuto }; m.renderOrder = isAuto ? 1 : 0;
       m.scale.setScalar(0.001);
       dyn.add(m); markMeshes.set(k, m);
     }
@@ -816,14 +907,15 @@ export async function createScene(container, opts = {}) {
   }
 
   // ------------------------------------------------------------------ highlights
-  const HL = { hint: '#ffd54f', error: '#ff3b3b', select: '#5ab4ff', ok: '#5fd17a', hover: '#ffffff' };
+  const HL = { hint: '#ffd23f', error: '#ff3b3b', select: '#5ab4ff', ok: '#5fd17a', hover: '#ffffff', line: '#4aa3ff', dim: '#1d2333' };
+  const HL_NORMAL = { hover: 1, dim: 1, hint: 1 };   // hint: normal blend so it also shows on very light floors   // drawn with normal blending (dim darkens the tile)
   let hlGeo = null;
   function highlightCells(list, kind = 'hint') {
     if (list == null) { for (const k in hl) highlightCells([], k); return; }
     if (!hl[kind]) hl[kind] = new Map();
     const map = hl[kind];
     const want = new Set(list.map(([r, c]) => key(r, c)));
-    for (const [k, m] of map) if (!want.has(k)) { dyn.remove(m); map.delete(k); }
+    for (const [k, m] of map) if (!want.has(k)) { dyn.remove(m); m.material.dispose(); map.delete(k); }
     if (!hlGeo) { hlGeo = new THREE.PlaneGeometry(0.96, 0.96); hlGeo.rotateX(-Math.PI / 2); }
     const tex = canvasTexture('hlTex', 128, 128, (x, w) => {
       const g = x.createRadialGradient(w / 2, w / 2, w * 0.15, w / 2, w / 2, w * 0.72);
@@ -835,8 +927,8 @@ export async function createScene(container, opts = {}) {
       if (map.has(k)) continue;
       const [r, c] = k.split(',').map(Number);
       if (!(r >= 0 && r < N && c >= 0 && c < N)) continue;
-      const m = new THREE.Mesh(hlGeo, new THREE.MeshBasicMaterial({ map: tex, color: HL[kind] || HL.hint, transparent: true, opacity: 0.0, depthWrite: false, blending: kind === 'hover' ? THREE.NormalBlending : THREE.AdditiveBlending }));
-      m.position.set(cellX(c), 0.006 + (kind === 'error' ? 0.003 : 0), cellZ(r)); m.renderOrder = 1;
+      const m = new THREE.Mesh(hlGeo, new THREE.MeshBasicMaterial({ map: tex, color: HL[kind] || HL.hint, transparent: true, opacity: 0.0, depthWrite: false, blending: HL_NORMAL[kind] ? THREE.NormalBlending : THREE.AdditiveBlending }));
+      m.position.set(cellX(c), 0.006 + (kind === 'error' ? 0.003 : kind === 'dim' ? 0.001 : 0), cellZ(r)); m.renderOrder = 1;
       m.userData = { kind, t: 0, ownMat: true };
       dyn.add(m); map.set(k, m);
     }
@@ -844,7 +936,7 @@ export async function createScene(container, opts = {}) {
   function updateHighlights(dt, t) {
     for (const k in hl) for (const m of hl[k].values()) {
       m.userData.t = Math.min(1, m.userData.t + dt / 0.25);
-      const base = k === 'hover' ? 0.18 : k === 'error' ? 0.55 + Math.sin(t * 6) * 0.2 : k === 'hint' ? 0.5 + Math.sin(t * 4) * 0.25 : 0.45;
+      const base = k === 'hover' ? 0.18 : k === 'dim' ? 0.42 : k === 'line' ? 0.3 + Math.sin(t * 3) * 0.1 : k === 'error' ? 0.55 + Math.sin(t * 6) * 0.2 : k === 'hint' ? 0.5 + Math.sin(t * 4) * 0.25 : 0.45;
       m.material.opacity = base * m.userData.t;
     }
   }
@@ -968,6 +1060,14 @@ export async function createScene(container, opts = {}) {
 
   // ------------------------------------------------------------------ picking + gestures
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  /** board-plane point under a screen point (for focal pinch zoom) */
+  function floorPoint(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    const p = new THREE.Vector3();
+    return ray.ray.intersectPlane(plane, p) ? p : null;
+  }
   function cellAt(clientX, clientY, floorOnly = false) {
     if (!level) return null;
     const rect = canvas.getBoundingClientRect();
@@ -997,6 +1097,7 @@ export async function createScene(container, opts = {}) {
       const pts = [...pointers.values()];
       gesture = { mode: pointers.size === 2 ? 'pinch' : 'orbit', d0: pts.length === 2 ? Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) : 0, zoom0: view.zoom, yaw0: view.yaw, tilt0: view.tilt,
         mx0: pts.reduce((a, p) => a + p.x, 0) / pts.length, my0: pts.reduce((a, p) => a + p.y, 0) / pts.length };
+      if (gesture.mode === 'pinch') { gesture.fp = floorPoint(gesture.mx0, gesture.my0); gesture.tx0 = view.tx; gesture.tz0 = view.tz; }
     }
   }
   function onMove(e) {
@@ -1020,7 +1121,14 @@ export async function createScene(container, opts = {}) {
       view.tilt = clamp(gesture.tilt0 + (my - gesture.my0) * 0.15, -16, 18);
       if (gesture.mode === 'pinch' && pts.length === 2) {
         const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-        view.zoom = clamp(gesture.zoom0 * d / Math.max(20, gesture.d0), 0.75, 2.2);
+        view.zoom = clamp(gesture.zoom0 * d / Math.max(20, gesture.d0), 0.75, 2.6);
+        // zoom toward the fingers: the board point under the pinch moves toward the screen centre (big boards on phones)
+        if (gesture.fp) {
+          const k = clamp((view.zoom - 1) / 1.6, 0, 1), lim = N / 2 - 0.5;
+          view.tx = clamp(gesture.tx0 + (gesture.fp.x - gesture.tx0) * k, -lim, lim);
+          view.tz = clamp(gesture.tz0 + (gesture.fp.z - gesture.tz0) * k, -lim, lim);
+          if (view.zoom <= 1) { view.tx = 0; view.tz = 0; }
+        }
       }
     }
   }
@@ -1044,7 +1152,14 @@ export async function createScene(container, opts = {}) {
     highlightCells(c ? [c] : [], 'hover');
     canvas.style.cursor = c ? 'pointer' : 'default';
   }
-  function onWheel(e) { e.preventDefault(); view.zoom = clamp(view.zoom * Math.exp(-e.deltaY * 0.0012), 0.75, 2.2); }
+  function onWheel(e) {
+    e.preventDefault();
+    const z0 = view.zoom;
+    view.zoom = clamp(view.zoom * Math.exp(-e.deltaY * 0.0012), 0.75, 2.6);
+    const fp = floorPoint(e.clientX, e.clientY), lim = N / 2 - 0.5;
+    if (view.zoom <= 1) { view.tx = 0; view.tz = 0; }
+    else if (fp && view.zoom > z0) { const k = 1 - z0 / view.zoom; view.tx = clamp(view.tx + (fp.x - view.tx) * k, -lim, lim); view.tz = clamp(view.tz + (fp.z - view.tz) * k, -lim, lim); }
+  }
   const onCtx = (e) => e.preventDefault();
   const onLeave = () => highlightCells([], 'hover');
   canvas.addEventListener('pointerdown', onDown);
@@ -1076,6 +1191,7 @@ export async function createScene(container, opts = {}) {
     updateMarks(dt); updateHighlights(dt, time); updatePuffs(dt); updateConfetti(dt);
     updateCamera(dt);
     renderer.render(scene, camera);
+    updateTags();
   }
 
   applyQuality();
@@ -1104,6 +1220,12 @@ export async function createScene(container, opts = {}) {
   const api = {
     THREE, scene, camera, renderer,
     loadLevel,
+    /** warm the caches for a level (its characters' models) in the background – e.g. the next level from the map */
+    preloadLevel(lv) {
+      if (!lv) return Promise.resolve();
+      const models = (lv.suspects || []).map((x) => (CHARACTERS[x.charKey] || CHARACTERS.char0).model);
+      return Promise.all([furnPromise, animPromise, ...models.map((m) => loadChar(m).catch(() => null))]).catch(() => null);
+    },
     setPlacement: (m) => { setPlacement(m); },
     setMarks,
     highlightCells,
@@ -1116,7 +1238,7 @@ export async function createScene(container, opts = {}) {
       return { x: (v.x + 1) / 2 * container.clientWidth, y: (1 - v.y) / 2 * container.clientHeight };
     },
     cellAt,
-    setLabels(on) { labelsOn = !!on; labels.forEach((l) => { l.visible = labelsOn; }); },
+    setLabels(on) { labelsOn = !!on; labels.forEach((l) => { l.el.hidden = !labelsOn; }); },
     resetView() { resetView(); },
     resize,
     setQuality(q) { quality = q === 'low' ? 'low' : 'high'; applyQuality(); resize(); },
@@ -1132,7 +1254,7 @@ export async function createScene(container, opts = {}) {
       clearLevel();
       renderer.dispose(); pmrem.dispose(); envTex.dispose();
       for (const t of texCache.values()) t.dispose();
-      canvas.remove();
+      canvas.remove(); tagLayer.remove();
     },
   };
   if (opts.debug) window.__mysteryScene = api;

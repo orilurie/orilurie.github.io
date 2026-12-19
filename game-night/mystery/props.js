@@ -41,6 +41,8 @@ function canvasTex(THREE, w, h, draw) {
   return t;
 }
 const texCache = new Map();
+/** Cached materials/textures shared between props – the scene must not dispose these. */
+export function sharedPropResources() { return [...matCache.values(), ...texCache.values()]; }
 function cachedTex(key, make) { let t = texCache.get(key); if (!t) { t = make(); texCache.set(key, t); } return t; }
 
 const BUILDERS = {
@@ -354,16 +356,15 @@ const BUILDERS = {
   },
 
   shell(THREE) {
+    // a golden clam shell, opened like a treasure box, with a big shiny pearl inside (faceted = scallop ribs)
     const g = new THREE.Group();
-    const gold = M(THREE, '#f2b733', { m: 0.65, r: 0.32 });
-    const ribs = 9;
-    for (let i = 0; i < ribs; i++) {
-      const a = (i / (ribs - 1) - 0.5) * 2.3;
-      const rib = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.34, 5, 1), gold);
-      rib.geometry.translate(0, 0.17, 0);
-      rib.position.set(0, 0.05, 0.1); rib.rotation.set(-1.25, 0, a); rib.scale.set(1, 1, 0.55); g.add(rib);
-    }
-    g.add(box(THREE, 0.12, 0.06, 0.06, '#e0a020', 0, 0.02, 0.1, { m: 0.6, r: 0.35 }));
+    const gold = new THREE.MeshStandardMaterial({ color: '#f5bd2e', metalness: 0.7, roughness: 0.3, flatShading: true, side: THREE.DoubleSide, emissive: '#5a3a00', emissiveIntensity: 0.35 });
+    const geo = new THREE.SphereGeometry(0.25, 12, 5, 0, Math.PI * 2, 0, Math.PI / 2);
+    const cup = new THREE.Mesh(geo, gold); cup.rotation.x = Math.PI; cup.scale.set(1, 0.5, 0.9); cup.position.y = 0.13; g.add(cup);
+    const lidPivot = new THREE.Group(); lidPivot.position.set(0, 0.13, -0.22); lidPivot.rotation.x = -1.05; g.add(lidPivot);
+    const lid = new THREE.Mesh(geo, gold); lid.scale.set(1, 0.45, 0.9); lid.position.z = 0.22; lidPivot.add(lid);
+    const pearl = new THREE.Mesh(new THREE.SphereGeometry(0.1, 22, 16), new THREE.MeshStandardMaterial({ color: '#fffaf4', roughness: 0.12, metalness: 0.2, emissive: '#fff2d0', emissiveIntensity: 0.5 }));
+    pearl.position.set(0, 0.17, 0.01); g.add(pearl);
     return g;
   },
 

@@ -140,7 +140,7 @@ export const AREA_BY_KEY = Object.fromEntries(AREAS.map(a => [a.key, a]));
 export const CLUE_HELP = {
   rules: [
     'בכל שורה ובכל עמודה יש בדיוק דמות אחת – החשודים והאוצר. אסור לשניים לחלוק שורה או עמודה.',
-    'אי אפשר לעמוד על רהיט חוסם (שולחן, עציץ, ארון...). על רהיט רך (כורסה, מיטה, שטיח, ספה) מותר לעמוד.',
+    'אי אפשר לעמוד על רהיט חוסם (שולחן, עציץ, ארון, חבית...). על מקומות ישיבה ושכיבה ועל דברים שטוחים מותר לעמוד: כיסא, כיסא נדנדה, כורסה, ספה, ספסל, מיטה, כיסא נוח, ערסל, שטיח ומגבת.',
     'בחדר יכולים להיות כמה חשודים – או אף אחד.',
     'הגנב הוא החשוד היחיד שהיה לבד עם האוצר באותו חדר.',
   ],
@@ -724,7 +724,10 @@ export function difficulty(level) {
 // ---------------------------------------------------------------- hints
 // deduce(level, {placement, marks}) → next logical step for a hint:
 //  {type:'wrong', who, cell, text}  – a placed piece is not where the solution has it
-//  {type:'eliminate', who, cells:[[r,c]], clue?, global?, tech, text}  – highlight a clue + the cells it rules out
+//  {type:'eliminate', who, cells:[[r,c]], xCells, clue?, global?, tech, text}  – highlight a clue + the cells it rules out
+//     for `who` only. Store them as per-item notes (state.elim[who]); only `xCells` (ruled out for every unplaced item)
+//     may become real ✕ marks.
+// state = {placement, marks:['r,c'], elim:{id:['r,c',...]}}
 //  {type:'place', who, cell:[r,c], text}  – an item is now forced
 //  {type:'done'}
 export function deduce(level, state = {}) {
@@ -748,18 +751,28 @@ export function deduce(level, state = {}) {
   // cells the player can already see are impossible
   const occRow = new Set(), occCol = new Set();
   for (const id in fixed) { occRow.add(fixed[id][0]); occCol.add(fixed[id][1]); }
-  const obvious = p => C.blocked[p] || marks.has(key(p)) || occRow.has((p / n) | 0) || occCol.has(p % n);
+  // per-item eliminations the player has already been shown (hint notes) – they only count for that item
+  const elim = {};
+  for (const id of C.items) elim[id] = new Set((state.elim && state.elim[id]) || []);
+  const obviousAll = p => C.blocked[p] || marks.has(key(p)) || occRow.has((p / n) | 0) || occCol.has(p % n);
+  const obvious = (p, who) => obviousAll(p) || elim[who].has(key(p));
+  // a cell may become a real ✕ (nobody can stand there) only when every unplaced item has it ruled out
+  const unplaced = C.items.filter(x => !fixed[x]);
+  const xFor = (who, cells) => cells.filter(p => unplaced.every(x => x === who || obvious(p, x)));
   for (const s of a.trace) {
     if (s.tech === 'fixed') {
       if (fixed[s.who]) continue;
       const I = itemInfo(level, s.who);
-      return { type: 'place', who: s.who, cell: toRC(s.cell), tech: 'fixed', text: `${I.name} ${gv(I.g, 'חייב', 'חייבת')} להיות כאן – זו המשבצת היחידה שנשארה ${gv(I.g, 'לו', 'לה')}!` };
+      let open = 0;
+      for (let p = 0; p < C.N2; p++) if (!obvious(p, s.who)) open++;
+      const why = open <= 1 ? `זו המשבצת היחידה שנשארה ${gv(I.g, 'לו', 'לה')}!` : 'כל שאר המשבצות כבר נפסלו.';
+      return { type: 'place', who: s.who, cell: toRC(s.cell), tech: 'fixed', text: `${I.name} ${gv(I.g, 'חייב', 'חייבת')} להיות כאן – ${why}` };
     }
     if (!s.removed || fixed[s.who]) continue;
     if (s.tech === 'single' && fixed[s.by]) continue;
-    const fresh = s.removed.filter(p => !obvious(p));
+    const fresh = s.removed.filter(p => !obvious(p, s.who));
     if (!fresh.length) continue;
-    return { type: 'eliminate', who: s.who, cells: fresh.map(toRC), clue: s.clue, global: s.global, tech: s.tech, text: stepText(level, s) };
+    return { type: 'eliminate', who: s.who, cells: fresh.map(toRC), xCells: xFor(s.who, fresh).map(toRC), row: s.row, col: s.col, clue: s.clue, global: s.global, tech: s.tech, text: stepText(level, s) };
   }
   // fallback: reveal one item from the solution
   const id = C.items.find(x => !fixed[x]);
@@ -774,8 +787,8 @@ export function stepText(level, s) {
     case 'clue': case 'rel': return `לפי הרמז: "${clueText(level, level.clues[s.clue])}" – ${cant}.`;
     case 'global': case 'empty': return `לפי הכלל: "${clueText(level, level.globals[s.global])}" – ${cant}.`;
     case 'single': { const B = itemInfo(level, s.by); return `${B.name} כבר ${gv(B.g, 'במקום', 'במקום')} – אף אחד אחר לא עומד בשורה או בעמודה ${gv(B.g, 'שלו', 'שלה')}. ${cant}.`; }
-    case 'hiddenRow': return `בשורה ${s.row + 1} רק ${I.name} ${gv(I.g, 'יכול', 'יכולה')} לעמוד – אז ${gv(I.g, 'הוא חייב', 'היא חייבת')} להיות בשורה הזאת.`;
-    case 'hiddenCol': return `בעמודה ${s.col + 1} רק ${I.name} ${gv(I.g, 'יכול', 'יכולה')} לעמוד – אז ${gv(I.g, 'הוא חייב', 'היא חייבת')} להיות בעמודה הזאת.`;
+    case 'hiddenRow': return `בשורה המסומנת בכחול רק ${I.name} ${gv(I.g, 'יכול', 'יכולה')} לעמוד – אז ${gv(I.g, 'הוא חייב', 'היא חייבת')} להיות בשורה הזאת.`;
+    case 'hiddenCol': return `בעמודה המסומנת בכחול רק ${I.name} ${gv(I.g, 'יכול', 'יכולה')} לעמוד – אז ${gv(I.g, 'הוא חייב', 'היא חייבת')} להיות בעמודה הזאת.`;
     case 'thief': return `הגנב היה לבד עם האוצר בחדר – ${cant}.`;
     case 'subsetRow': case 'subsetCol': {
       const names = s.group.map(id => itemName(level, id)).join(' ו');
