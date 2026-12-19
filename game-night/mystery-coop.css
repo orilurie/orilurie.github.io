@@ -35,34 +35,29 @@
 .clvl.solved { background: #d9f7e5; }
 .clvl.sel { outline: 3px solid #ffe08a; background: #fff3c4; }
 
-/* in-game bar (over the top of the board) */
-body.coop-on #stage { --fit-inset-t: 58px; }
-.coop-bar { position: absolute; top: 0; inset-inline: 0; z-index: 2; display: flex; align-items: center; gap: 6px; padding: 5px 6px; pointer-events: none; }
-.coop-bar > * { pointer-events: auto; }
+/* in-game bar: a row of player chips ABOVE the board (never over it) [SIMPLE-UI] */
+.coop-bar { position: relative; flex: 1; min-width: 0; order: 2; display: flex; align-items: center; gap: 6px; }
+body.coop-on .gtop .g-title { display: none; }
+.gtop .timer { order: 3; }
 .cchips { flex: 1; display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
 .cchip { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px 4px 6px; border-radius: 999px; background: rgba(255, 255, 255, .92); color: var(--night); font-size: .8rem; box-shadow: 0 2px 6px rgba(0, 0, 0, .2); border: 2px solid var(--pc); }
 .cchip b { max-width: 70px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cchip small { opacity: .7; font-weight: 700; }
 .cchip.off { opacity: .5; }
 .cchip.me { background: #fff8dc; }
-.cnet { font-size: 1rem; animation: pulse 1s infinite alternate; }
-.ceye { flex: none; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; min-width: 54px; min-height: 44px; border: 0; border-radius: 14px; background: rgba(40, 30, 80, .75); color: #fff; font-weight: 800; box-shadow: 0 2px 6px rgba(0, 0, 0, .25); padding: 2px 6px; }
+.cnet { font-size: 1rem; opacity: .7; }
+.ceye { flex: none; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; min-width: 54px; min-height: 44px; border: 0; border-radius: 12px; background: rgba(255, 255, 255, .16); color: #fff; font-weight: 800; padding: 2px 6px; }
 .ceye span { font-size: 1.15rem; line-height: 1; }
 .ceye small { font-size: .62rem; }
 .ceye.unl { background: linear-gradient(180deg, #9ef0c0, #3fbf7f); color: #06351f; }
 .ceye.on { background: linear-gradient(180deg, #ffe08a, #f2b630); color: #3a2400; box-shadow: 0 0 0 3px #fff, 0 2px 8px rgba(0, 0, 0, .3); }
-.coop-bar.flash .ceye { animation: eyeFlash .4s 5 alternate; }
-@keyframes eyeFlash { to { transform: scale(1.2); box-shadow: 0 0 0 5px #ffe08a; } }
-@keyframes pulse { to { opacity: .3; } }
+.coop-bar.flash .ceye { box-shadow: 0 0 0 3px #ffe08a; }
 
-/* ghost agreement markers (screen-space, drawn by the scene / 2D fallback) */
-.gh-mark { position: absolute; left: 0; top: 0; min-width: 22px; height: 22px; padding: 0 4px; border-radius: 11px; display: inline-flex; align-items: center; justify-content: center; gap: 2px; font-size: 14px; font-weight: 900; color: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .4); border: 2px solid #fff; pointer-events: none; }
+/* ghost agreement markers (✓ / ?) – drawn by mystery-board.js in a cell corner (see mystery.css .bd-cell .gh-mark) */
+.gh-mark { display: inline-flex; align-items: center; justify-content: center; font-weight: 900; color: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .35); border: 2px solid #fff; pointer-events: none; }
 .gh-mark.ok { background: #2a9a62; }
 .gh-mark.no { background: #e0782a; }
-.gh-mark i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
-.fb-g { position: absolute; width: 46%; height: 46%; border-radius: 50%; opacity: .55; background-size: cover; background-position: center top; border: 3px solid var(--gc); background-color: color-mix(in srgb, var(--gc) 45%, white); display: grid; place-items: center; font-size: .8em; pointer-events: none; }
-.fb-g:nth-of-type(1) { top: 2%; left: 2%; } .fb-g:nth-of-type(2) { top: 2%; right: 2%; } .fb-g:nth-of-type(3) { bottom: 2%; left: 2%; }
-.fb-cell .gh-mark { left: auto; top: -4px; right: -4px; transform: none !important; }
+.gh-mark i { border-radius: 50%; display: inline-block; }
 
 /* room win sheet */
 .coop-win-card .win-portrait { width: 96px; height: 96px; margin: 0 auto; }
@@ -74,14 +69,4 @@ body.coop-on #stage { --fit-inset-t: 58px; }
 .coop-win-card .big-btn { margin: 10px 0 2px; width: 100%; }
 .coop-win-card { display: flex; flex-direction: column; gap: 8px; }
 .coop-confetti { display: flex; justify-content: center; gap: 10px; font-size: 2rem; }
-.coop-confetti i { font-style: normal; animation: cfJump .7s ease-in-out infinite alternate; }
-.coop-confetti i:nth-child(2n) { animation-delay: .35s; }
-@keyframes cfJump { from { transform: translateY(0) rotate(-10deg); } to { transform: translateY(-14px) rotate(10deg); } }
-/* phone landscape: the tool rail floats on the left of the board – keep the 👁️ button clear of it */
-@media (orientation: landscape) and (min-aspect-ratio: 4/3) and (max-width: 1099px) {
-  .coop-bar { padding-left: calc(84px + var(--safe-l)); }
-  body.coop-on #stage { --fit-inset-t: 54px; }
-}
-
-.clegend { position: absolute; top: 50%; transform: translateY(-50%); right: 6px; max-width: calc(100% - 90px); z-index: 1; box-shadow: 0 2px 8px rgba(0, 0, 0, .3); padding: 8px 12px !important; background: #2a1f5c; color: #fff; font-size: .78rem; font-weight: 700; padding: 4px 10px; border-radius: 10px; animation: fadeIn .3s; }
-.gh-mark { z-index: 3; }
+.coop-confetti i { font-style: normal; }

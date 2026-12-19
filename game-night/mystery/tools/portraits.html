@@ -1,0 +1,37 @@
+<!doctype html><html><head><meta charset="utf-8">
+<!-- [SIMPLE-UI] offline portrait renderer (512 px head shots for the suspect cards and board tokens) – run mystery/tools/portraits.cjs. base = game-night/ -->
+<base href="../../">
+<script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }</script>
+</head><body style="background:#888">
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { MODELS, CHAR_SCALE, ANIMS, CHARACTERS } from './mystery/manifest.js?v=68';
+const SIZE = 512;
+const r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+r.setSize(SIZE, SIZE); r.setPixelRatio(1); r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping;
+r.setClearColor(0x000000, 0);
+document.body.appendChild(r.domElement);
+const pmrem = new THREE.PMREMGenerator(r);
+const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
+const clips = {}; for (const c of (await loader.loadAsync(MODELS.anims)).animations) clips[c.name] = c;
+// same light + framing as the game's old renderPortrait (mystery-scene.js), only bigger
+window.render = async model => {
+  const g = await loader.loadAsync(MODELS.char(model));
+  g.scene.traverse(o => { if (o.isMesh) { o.frustumCulled = false; if (o.material) o.material.envMapIntensity = 0.25; } });
+  const sc = new THREE.Scene(); sc.environment = envTex;
+  sc.add(new THREE.HemisphereLight('#ffffff', '#8a7a5a', 1.6)); const d = new THREE.DirectionalLight('#fff', 2); d.position.set(1, 2, 3); sc.add(d);
+  const m = SkeletonUtils.clone(g.scene); m.scale.setScalar(CHAR_SCALE); sc.add(m);
+  const mx = new THREE.AnimationMixer(m); if (clips[ANIMS.idle]) { mx.clipAction(clips[ANIMS.idle]).play(); mx.setTime(0.5); }
+  m.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(m); const hgt = Math.max(0.3, bb.max.y - bb.min.y);
+  const fy = bb.min.y + hgt * 0.74, cam = new THREE.PerspectiveCamera(24, 1, 0.05, 20); cam.position.set(0.06 * hgt, fy + hgt * 0.1, hgt * 1.75); cam.lookAt(0, fy, 0);
+  r.render(sc, cam);
+  return r.domElement.toDataURL('image/webp', 0.86);
+};
+window.models = [...new Set(Object.values(CHARACTERS).map(c => c.model))];
+window.ready = true;
+</script></body></html>

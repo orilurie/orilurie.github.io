@@ -1,10 +1,10 @@
 // "תחנת החלל" – shell: HUD, panels, popups, save/load, offline, daily gift, settings, ending screens [SHELL]
 // Logic lives in space-econ.js (pure), rendering in space-scene.js (PixiJS). This file wires them to the HTML UI.
 // Works without the scene too (CSS fallback asteroid + HTML comet), so the game is playable even if WebGL fails.
-import * as E from './space-econ.js?v=67';
-import * as A from './space/manifest.js?v=67';
+import * as E from './space-econ.js?v=68';
+import * as A from './space/manifest.js?v=68';
 
-export const VERSION = 67;
+export const VERSION = 68;
 const params = new URLSearchParams(location.search);
 const debugOn = params.get('debug') === '1';
 

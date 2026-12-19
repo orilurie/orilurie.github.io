@@ -6,7 +6,7 @@
 // centred on x/z, standing on y=0 and scaled to fit one cell; their FRONT faces +z (= south / towards the camera,
 // level rot 0). Characters face +z too.
 
-export const ASSET_VERSION = 67;
+export const ASSET_VERSION = 68;
 const V = '?v=' + ASSET_VERSION;
 
 export const MODELS = {
@@ -28,7 +28,7 @@ export const ANIMS = {
 /**
  * Cast. Keys = charKey used by levels / CAST in mystery-logic.js (char0..char11 are the shipped names;
  * char12+ are spare characters for future levels – names are suggestions, gender in g).
- * model  = file in mystery/models/chars/   color = UI/ring colour   portrait = 256px WebP head shot.
+ * model  = file in mystery/models/chars/   color = UI/ring colour   portrait = 512px WebP head shot (mystery/tools/portraits.cjs).
  */
 export const CHARACTERS = {
   char0: { model: 'dana', name: 'דנה', g: 'f', color: '#e85d75' },

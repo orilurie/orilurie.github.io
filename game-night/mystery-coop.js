@@ -5,7 +5,7 @@
 //   → hello {cid,name,create} | level {lv} (host) | st {round,p,ready,unl,solved,stars} | name {name} | ping
 //   ← welcome {id,color} | room {code,host,lv,round,players:[{id,name,color,on,p,ready,unl,solved,stars,n}]} | pst {round,…one player} | err {code,m} | pong
 // The UI (mystery-ui.js) calls initCoop(hooks) once and forwards: route(hash), onBoard(), onWin(info), backFromGame().
-import { LIST, loadLevel as loadCoopLevel } from './mystery/coop/index.js?v=67';
+import { LIST, loadLevel as loadCoopLevel } from './mystery/coop/index.js?v=68';
 
 const POOL = LIST;                               // all co-op levels (7×7–9×9), never the solo levels
 const params = new URLSearchParams(location.search);
@@ -54,7 +54,7 @@ export function initCoop(H) {
   $('#game').before(sec);
   const bar = document.createElement('div');
   bar.id = 'coop-bar'; bar.className = 'coop-bar'; bar.hidden = true;
-  $('#stage-wrap').appendChild(bar);
+  $('#game .gtop').appendChild(bar);   // [SIMPLE-UI] the player chips sit in the game's top bar, never over the board
   const win = document.createElement('div');
   win.id = 'coop-win'; win.className = 'modal'; win.hidden = true; win.setAttribute('role', 'dialog');
   document.body.appendChild(win);
@@ -271,17 +271,16 @@ export function initCoop(H) {
       <button type="button" class="ceye${C.unl ? ' unl' : ''}${C.eye ? ' on' : ''}" id="coop-eye" aria-pressed="${C.eye}"
         aria-label="${C.unl ? (C.eye ? 'הסתרת הלוחות של כולם' : 'הצגת הלוחות של כולם') : 'השיתוף נעול – קודם מציבים את כולם בלי התנגשויות'}">
         <span>${C.unl ? '👁️' : '🔒'}</span><small>${C.eye ? 'מוצג' : 'שיתוף'}</small></button>
-      ${C.legend ? '<div class="clegend" role="note">✓ = אתם מסכימים • ❓ = שמתם במקומות שונים</div>' : ''}`;
+`;
   }
   bar.addEventListener('click', e => {
     const b = e.target.closest('#coop-eye'); if (!b) return;
     if (!C.unl) { H.sfx('error', 0.6); H.toast('🔒 השיתוף ייפתח אחרי שתציבו את כולם (גם את האוצר) בלי שניים באותה שורה או עמודה', '', 3800); return; }
     C.eye = !C.eye; H.sfx('toggle', 0.8);
     renderBar(); updateGhosts();
-    if (C.eye && !lsGet('mystery-coop-legend')) {   // first time: a small legend under the 👁️ button
-      lsSet('mystery-coop-legend', '1'); C.legend = true; renderBar();
-      H.toast('👻 דמות שקופה בצבע של שחקן = איפה הוא/היא שם/ה אותה', '', 3500);
-      clearTimeout(C.legendTimer); C.legendTimer = setTimeout(() => { C.legend = false; renderBar(); }, 7000);
+    if (C.eye && !lsGet('mystery-coop-legend')) {   // first time: explain the see-through tokens and the corner badges (message line)
+      lsSet('mystery-coop-legend', '1');
+      H.toast('👻 שקוף = איפה השותפים שמו • ✓ = אתם מסכימים • ? = שמתם במקומות שונים', '', 7000);
     }
   });
 

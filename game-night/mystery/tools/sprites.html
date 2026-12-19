@@ -1,0 +1,78 @@
+<!doctype html><html><head><meta charset="utf-8">
+<!-- [SIMPLE-UI] offline sprite renderer – run mystery/tools/sprites.cjs (not used by the game). base = game-night/ -->
+<base href="../../">
+<script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }</script>
+</head><body style="background:#888">
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { MODELS, CHAR_SCALE, FURNITURE_MODELS, TREASURE_MODELS, AREA_STYLE } from './mystery/manifest.js?v=68';
+import { buildProp } from './mystery/props.js?v=68';
+import './mystery/props2.js?v=68';
+const SIZE = 256;
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setSize(SIZE, SIZE); renderer.setPixelRatio(1);
+renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
+renderer.setClearColor(0x000000, 0);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.add(new THREE.HemisphereLight('#ffffff', '#8a7a5a', 1.1));
+const sun = new THREE.DirectionalLight('#fff3dc', 2.2); sun.position.set(-2, 6, 3); scene.add(sun);
+const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
+const FURN = new Map();
+const add = g => { g.scene.traverse(o => { if (o.isMesh && o.material) o.material.envMapIntensity = o.material.metalness > 0.3 ? 0.8 : 0.22; }); for (const n of [...g.scene.children]) FURN.set(n.name, n); };
+add(await loader.loadAsync(MODELS.furniture));
+for (const k in AREA_STYLE) if (AREA_STYLE[k].glb) add(await loader.loadAsync(MODELS.area(k)));
+const knight = (await loader.loadAsync(MODELS.char('knight'))).scene;
+const nodeClone = key => { const n = FURN.get(key); if (!n) return null; let sk = false; n.traverse(o => { if (o.isSkinnedMesh) sk = true; }); return sk ? SkeletonUtils.clone(n) : n.clone(true); };
+function buildParts(parts, seed) {
+  const g = new THREE.Group();
+  for (const [name, o = {}] of parts) {
+    let obj = null;
+    if (name === 'proc:armor') { obj = new THREE.Group(); const b = buildProp(THREE, 'pedestal', {}); b.scale.set(.9, .6, .9); obj.add(b); const k = SkeletonUtils.clone(knight); k.scale.setScalar(CHAR_SCALE * 1.05); k.position.y = .13; obj.add(k); }
+    else if (name.startsWith('proc:')) obj = buildProp(THREE, name.slice(5), { node: nodeClone, seed });
+    else obj = nodeClone(name);
+    if (!obj) { console.warn('missing', name); continue; }
+    if (o.s) obj.scale.multiplyScalar(o.s); if (o.sy) obj.scale.y *= o.sy;
+    obj.position.x += o.x || 0; obj.position.y += o.y || 0; obj.position.z += o.z || 0; if (o.ry) obj.rotation.y += o.ry;
+    g.add(obj);
+  }
+  return g;
+}
+const rugCols = { grandma: '#7f9c6a', forest: '#4f7a5a', beach: '#4fb3bf', camp: '#6b8e4e', farm: '#c9a24a', restaurant: '#d9a441', museum: '#355c7d', ship: '#355c7d', castle: '#6c3fa0', space: '#3f51b5' };
+window.render = (kind, type, area, tilt) => {
+  const def = kind === 'T' ? TREASURE_MODELS[type] : FURNITURE_MODELS[type];
+  const parts = (def.area && area && def.area[area]) || def.parts;
+  const g = buildParts(parts, 7);
+  if (kind === 'T') g.scale.multiplyScalar(1.3);
+  const bb = new THREE.Box3().setFromObject(g); const span = Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z);
+  if (span > 0.94 && isFinite(span)) g.scale.multiplyScalar(0.94 / span);
+  if (def.recolor) { const col = new THREE.Color(rugCols[area] || '#7aa6c2'); g.traverse(o => { if (o.isMesh && o.material && /carpet/i.test(o.material.name)) { o.material = o.material.clone(); o.material.color.copy(col).multiplyScalar(/Darker/i.test(o.material.name) ? .6 : 1); } }); }
+  scene.add(g);
+  g.updateMatrixWorld(true);
+  const t = tilt * Math.PI / 180;
+  const cam = new THREE.OrthographicCamera(-.5, .5, .5, -.5, .01, 50);
+  cam.position.set(0, 10 * Math.cos(t), 10 * Math.sin(t)); cam.lookAt(0, 0, 0); cam.updateMatrixWorld();
+  // fit: project the bbox corners into camera space
+  const b = new THREE.Box3().setFromObject(g); let mx = 0;
+  for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) { const p = new THREE.Vector3(x, y, z).applyMatrix4(cam.matrixWorldInverse); mx = Math.max(mx, Math.abs(p.x), Math.abs(p.y)); }
+  const half = Math.max(0.5, mx * 1.04);
+  // centre vertically on the bbox
+  let minY = 1e9, maxY = -1e9; for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) { const p = new THREE.Vector3(x, y, z).applyMatrix4(cam.matrixWorldInverse); minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y); }
+  const cx0 = 0; let minX = 1e9, maxX = -1e9; for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) { const p = new THREE.Vector3(x, y, z).applyMatrix4(cam.matrixWorldInverse); minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); }
+  const cy = (minY + maxY) / 2, cx = (minX + maxX) / 2;
+  const hh = Math.max(maxY - minY, maxX - minX) / 2 * 1.03;
+  Object.assign(cam, { left: cx - hh, right: cx + hh, top: cy + hh, bottom: cy - hh }); cam.updateProjectionMatrix();
+  renderer.render(scene, cam);
+  scene.remove(g);
+  const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); x.imageSmoothingQuality = 'high';
+  x.drawImage(renderer.domElement, 0, 0, 128, 128);
+  return { url: c.toDataURL('image/webp', 0.85), scale: hh };
+};
+window.ready = true;
+</script></body></html>
