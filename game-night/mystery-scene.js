@@ -17,9 +17,9 @@
 //   api.project(r,c) → {x,y} px in the container (tutorial arrows)    api.cellAt(clientX, clientY) → [r,c]|null
 //   api.setLabels(bool)  api.resetView()  api.resize()  api.setQuality(q)  api.destroy()
 //   api.renderPortrait(charKey, size) → Promise<dataURL>   (fallback if a portrait file is missing)
-import { MODELS, CHAR_SCALE, ANIMS, CHARACTERS, FURNITURE_MODELS, TREASURE_MODELS, AREA_STYLE, DEFAULT_FLOOR } from './mystery/manifest.js?v=65';
-import { buildProp, sharedPropResources } from './mystery/props.js?v=65';
-import './mystery/props2.js?v=65';   // [EXPAND] extra procedural props (registers into props.js)
+import { MODELS, CHAR_SCALE, ANIMS, CHARACTERS, FURNITURE_MODELS, TREASURE_MODELS, AREA_STYLE, DEFAULT_FLOOR } from './mystery/manifest.js?v=66';
+import { buildProp, sharedPropResources } from './mystery/props.js?v=66';
+import './mystery/props2.js?v=66';   // [EXPAND] extra procedural props (registers into props.js)
 
 const CDN = 'https://cdn.jsdelivr.net/npm/three@0.160.0/';
 
@@ -531,8 +531,8 @@ export async function createScene(container, opts = {}) {
     const el = document.createElement('span');
     el.className = 'mys-tag'; el.textContent = text; el.dir = 'rtl';
     el.style.cssText = 'position:absolute;left:0;top:0;white-space:nowrap;pointer-events:none;font:800 12px Rubik,"Segoe UI",Arial,sans-serif;'
-      + 'color:#4a3423;background:rgba(255,250,238,.9);border:1.5px solid rgba(90,60,35,.5);border-radius:999px;padding:1px 7px;'
-      + 'line-height:1.25;box-shadow:0 1px 3px rgba(0,0,0,.25);will-change:transform;';
+      + 'color:rgba(60,40,25,.9);background:rgba(255,250,238,.5);border:1.5px solid rgba(90,60,35,.3);border-radius:999px;padding:1px 7px;'
+      + 'line-height:1.25;text-shadow:0 0 2px #fff,0 0 3px rgba(255,255,255,.9);will-change:transform,opacity;transition:opacity .2s;z-index:1;';
     el.hidden = !labelsOn;
     tagLayer.appendChild(el);
     labels.push({ el, x: cellX(c) + 0.5 - 0.05, z: cellZ(r) - 0.5 + 0.08, minX: cellX(wide ? c - 1 : c) - 0.5 + 0.05 });
@@ -603,11 +603,20 @@ export async function createScene(container, opts = {}) {
   tagLayer.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:1;';
   container.appendChild(tagLayer);
   const _tv = new THREE.Vector3(), _tw = new THREE.Vector3();
+  // [COOP] ghost pieces (see setGhosts below) – declared here because updateTags reads them
+  const ghostGroup = new THREE.Group(); scene.add(ghostGroup);
+  const ghosts = new Map();       // `${owner}|${id}` -> { root, mats, geos, color, mixer } | 'loading'
   function updateTags() {
     if (!labels.length) return;
     const W = container.clientWidth, H = container.clientHeight;
     const hide = !labelsOn || !!view.focus;
     const placed = [];
+    // screen points of placed pieces (body + badge height) – labels covering them fade out
+    const pieceDots = [];
+    for (const it of items.values()) if (it && it.root && it.cell && it.state !== 'out') {
+      for (const yy of [0.45, 1.05]) { _tw.set(cellX(it.cell[1]), it.baseY + yy, cellZ(it.cell[0])).project(camera); pieceDots.push([(_tw.x + 1) / 2 * W, (1 - _tw.y) / 2 * H, 14]); }
+    }
+    for (const g of ghosts.values()) if (g !== 'loading' && g.root.visible) { _tw.set(g.root.position.x, g.root.position.y + 0.35, g.root.position.z).project(camera); pieceDots.push([(_tw.x + 1) / 2 * W, (1 - _tw.y) / 2 * H, 12]); }
     for (const l of labels) {
       if (hide) { if (!l.el.hidden) l.el.hidden = true; continue; }
       if (l.el.hidden) l.el.hidden = false;
@@ -637,6 +646,10 @@ export async function createScene(container, opts = {}) {
       }
       placed.push({ x, y, w: l.w, h: l.h });
       l.el.style.transform = `translate(${x}px, ${y}px)`;
+      // a label over a placed piece (or its ✓/❓ badge) fades further so it never hides it
+      const over = pieceDots.some(([px, py, rr]) => px > x - rr && px < x + l.w + rr && py > y - rr && py < y + l.h + rr);
+      const op = over ? '0.3' : '1';
+      if (l.el.style.opacity !== op) l.el.style.opacity = op;
     }
   }
   function roundRect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
@@ -1363,8 +1376,6 @@ export async function createScene(container, opts = {}) {
   // ------------------------------------------------------------------ co-op ghosts [COOP]
   // setGhosts(list, marks): list = [{id, r, c, color, owner}] other players' pieces → translucent, tinted copies (smaller, offset
   // inside the cell so several fit); marks = [{id, r, c, ok, colors}] → a screen-space ✓ / ❓ badge above MY piece on that cell.
-  const ghostGroup = new THREE.Group(); scene.add(ghostGroup);
-  const ghosts = new Map();       // `${owner}|${id}` -> { root, mats, geos, color, mixer } | 'loading'
   let ghostWant = new Map(), ghostMarks = [];
   async function makeGhost(id, color) {
     const root = new THREE.Group(), col = new THREE.Color(color), mats = [], geos = [];

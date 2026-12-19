@@ -1,15 +1,15 @@
 // "מי עשה את זה?" – shell / UI [UI]
 // Screens: start → level map (by area) → game (3D board + suspect cards) → win.
 // Wires mystery-scene.js (3D, or the 2D DOM fallback below) and mystery-logic.js (rules, checker, hints).
-import { AREAS as LEVEL_AREAS, ORDER, BY_ID, loadLevel as fetchLevel } from './mystery/levels.js?v=65';   // [EXPAND] index + per-chunk loader
+import { AREAS as LEVEL_AREAS, ORDER, BY_ID, loadLevel as fetchLevel } from './mystery/levels.js?v=66';   // [EXPAND] index + per-chunk loader
 import {
   check, deduce, clueText, thiefOf, itemInfo, itemName, roomName, treasureCardText,
   CLUE_HELP, FURNITURE, TREASURES,
-} from './mystery-logic.js?v=65';
-import { CHARACTERS, SFX, MUSIC, AREA_STYLE } from './mystery/manifest.js?v=65';
-import { initCoop } from './mystery-coop.js?v=65';   // [COOP] online "ביחד" mode
+} from './mystery-logic.js?v=66';
+import { CHARACTERS, SFX, MUSIC, AREA_STYLE } from './mystery/manifest.js?v=66';
+import { initCoop } from './mystery-coop.js?v=66';   // [COOP] online "ביחד" mode
 
-export const VERSION = 65;
+export const VERSION = 66;
 const params = new URLSearchParams(location.search);
 const debugOn = params.get('debug') === '1';
 
@@ -342,7 +342,7 @@ function ensureScene() {
     let api = null;
     if (!params.has('2d')) {
       try {
-        const mod = await import('./mystery-scene.js?v=65');
+        const mod = await import('./mystery-scene.js?v=66');
         if (mod.webglAvailable()) api = await mod.createScene(el, { quality: SET.quality, debug: debugOn });
       } catch (err) { console.warn('[mystery] 3D scene unavailable – using the 2D board', err); api = null; }
     }
@@ -1195,7 +1195,7 @@ if (debugOn) {
   if (params.has('level')) { debugUnlocked = true; if (!location.hash) history.replaceState(null, '', `#play-${params.get('level')}`); }
   // ?debug=1&coop=c17 – open a level of the CO-OP pool (mystery/coop/, never loaded by the solo game) for testing
   window.__mystery.openCoop = async (id) => {
-    const C = await import('./mystery/coop/index.js?v=65');
+    const C = await import('./mystery/coop/index.js?v=66');
     const lv = await C.loadLevel(id);
     if (!lv) { toast('אין שלב שיתופי ' + id, 'bad'); return null; }
     await openLevel(-1, lv);

@@ -6,7 +6,7 @@
 // centred on x/z, standing on y=0 and scaled to fit one cell; their FRONT faces +z (= south / towards the camera,
 // level rot 0). Characters face +z too.
 
-export const ASSET_VERSION = 65;
+export const ASSET_VERSION = 66;
 const V = '?v=' + ASSET_VERSION;
 
 export const MODELS = {
